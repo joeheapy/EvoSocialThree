@@ -39,17 +39,26 @@ The system proposes three measurable outcome targets that can track progress tow
 
 ### 4. Payoff Calculation (40-50 seconds)
 
-For each actor-strategy combination, the system calculates:
+All estimates are in real units, so pay-offs and incentives read as money. The LLM estimates:
 
-- **Δ-effect**: How much the strategy changes the target metric
-- **Private cost**: Financial/political cost to the actor
-- **Weight**: How much the actor genuinely cares about the outcome
-- **Payoff**: Using the formula `weight × (-delta) - private_cost`
-- **Behavior shares**: Proportion of actor's effort allocated to each strategy
+- **Value per unit**: the social value (£m) of improving the target metric by one unit
+- **Δ-effect**: change in the metric, in its own units, if the actor fully adopts the strategy (with a low–high range)
+- **Private cost**: cost to the actor in £m over the timeframe, including monetised political cost (with a range)
+- **Weight** (0–1): how much of the social value the actor actually counts in its decisions
+- **Behaviour shares**: how the actor splits its effort across strategies today
+
+Pay-off (£m) = `weight × value_per_unit × improvement − private_cost`, where improvement is Δ signed towards the target. Negative pay-offs are allowed: they mark strategies an actor won't adopt without an incentive.
 
 ### 5. Strategic Analysis (10-15 seconds)
 
-Analyzes three representative strategies to show their economic attractiveness and likely adoption patterns.
+Analyses three representative strategies to show their economic attractiveness.
+
+### 6. Simulation and incentive search (2-5 seconds)
+
+- **Dynamics** (`simulation.py`): replicator dynamics with fixed pay-offs. The metric starts at the baseline and moves as actors shift effort (`P = baseline + Σ Δ × (share − share₀)`). Each actor converges on its highest-pay-off strategy.
+- **Incentive search** (`maths/incentives.py`): because the system settles with each actor on its best strategy, the cost of making any strategy win is known exactly (the pay-off gap to the actor's best alternative plus a small margin). Finding the cheapest combination that closes the gap is a multiple-choice knapsack problem, solved exactly with a Pareto-front dynamic programme. Next-cheapest packages are listed when the problem is small enough to enumerate.
+- **Verification**: the simulation is re-run with the recommended incentives to confirm the target is reached.
+- **Output**: where the system settles without intervention, the recommended package (incentive per actor), alternatives, and charts of the metric over time, the cost of progress, and strategy shares.
 
 ## Technical Architecture
 

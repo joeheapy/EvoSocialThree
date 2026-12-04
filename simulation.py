@@ -1,346 +1,268 @@
-import numpy as np
-import json
-from typing import List, Optional, Tuple
-from pydantic import BaseModel, Field
-import matplotlib
-matplotlib.use('Agg')  # Use non-interactive backend
-import matplotlib.pyplot as plt
-import uuid
+"""
+simulation.py
+Evolutionary dynamics of the actor/strategy system and the incentive search.
+
+Metric:   P_t = baseline + Σ_g Σ_k delta[g,k] × (share[g,k,t] − share[g,k,0])
+          so the metric starts at the baseline and moves only when behaviour shifts.
+
+Dynamics: exponential replicator update, per actor g,
+          share[g,k] ← share[g,k] × exp(η × (payoff[g,k] − avg_payoff[g]) / spread[g])
+          then renormalise. Pay-offs are in £m and may be negative; dividing by
+          the actor's pay-off spread makes the speed independent of units.
+          With fixed pay-offs each actor converges on its best strategy.
+
+Incentives (maths/incentives.py) are added to pay-offs and the same dynamics are
+re-run to confirm that the system reaches the target.
+"""
+
 import os
+import uuid
+from dataclasses import dataclass
+from typing import List, Optional
 
-# Constants
-EPSILON = 1e-3
+import matplotlib
+matplotlib.use('Agg')  # non-interactive backend
+import matplotlib.pyplot as plt
+import numpy as np
 
-class SimulationResult(BaseModel):
-    P_series: List[float] = Field(description="Headline metric over time")
-    share: List[List[List[float]]] = Field(description="Strategy shares [actor][strategy][epoch]")
-    payoff: List[List[List[float]]] = Field(description="Payoffs [actor][strategy][epoch]")
-    t_hit: Optional[int] = Field(description="Epoch when target was hit, None if not reached")
-    
-    class Config:
-        arbitrary_types_allowed = True
+from maths.incentives import find_incentives
 
-def parse_rows_to_arrays(rows: List[List]) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, List[str], List[str]]:
-    """Convert list of rows to structured arrays."""
-    # Group by actor
-    actors = {}
-    sector_names = []
-    strategy_ids = []
-    
-    for row in rows:
-        if len(row) < 9:
-            print(f"Warning: Row has insufficient data: {row}")
-            continue
-            
-        sector, strategy_id, commitment_level, delta, private_cost, weight, payoff_epoch_0, behavior_share_epoch_0, description = row
-        
-        if sector not in actors:
-            actors[sector] = []
-            if sector not in sector_names:
-                sector_names.append(sector)
-        
-        # Handle null values and type conversion
-        try:
-            delta_val = float(delta) if delta is not None else 0.0
-            private_cost_val = float(private_cost) if private_cost is not None else 0.0
-            weight_val = float(weight) if weight is not None else 1.0
-            payoff_base_val = float(payoff_epoch_0) if payoff_epoch_0 not in [None, 'N/A', 'null'] else 0.1
-            behavior_share_val = float(behavior_share_epoch_0) if behavior_share_epoch_0 not in [None, 'N/A', 'null'] else 1/3
-        except (ValueError, TypeError) as e:
-            print(f"Warning: Could not convert values in row {row}: {e}")
-            continue
-        
-        actors[sector].append({
-            'strategy_id': strategy_id,
-            'delta': delta_val,
-            'private_cost': private_cost_val,
-            'weight': weight_val,
-            'payoff_base': payoff_base_val,
-            'behavior_share': behavior_share_val
-        })
-    
+LEARNING_RATE = 2.0
+MIN_SHARE = 1e-6
+TARGET_TOLERANCE = 0.01   # target counts as reached within 1% of the gap
+DEFAULT_MAX_EPOCHS = 300
+
+
+@dataclass
+class SystemModel:
+    actor_names: List[str]
+    strategy_ids: List[List[str]]
+    descriptions: List[List[str]]
+    delta: np.ndarray        # G×K, metric units
+    cost: np.ndarray         # G×K, £m
+    payoff: np.ndarray       # G×K, £m
+    share0: np.ndarray       # G×K
+    valid: np.ndarray        # G×K bool, False for padding
+    baseline: float
+    target: float
+    unit: str = ""
+    metric_name: str = ""
+    value_per_unit_gbp_m: float = 0.0
+
+
+@dataclass
+class SimulationResult:
+    P_series: List[float]
+    share: np.ndarray        # G×K×T
+    t_hit: Optional[int]
+
+
+def model_from_payload(data: dict) -> SystemModel:
+    """
+    Build the model from the JSON produced by /get_simulation_data:
+    {baseline, target, unit, metric_name, value_per_unit_gbp_m,
+     actors: [{sector, strategies: [{id, description, delta, private_cost,
+                                     payoff_epoch_0, behavior_share_epoch_0}]}]}
+    Actors with fewer strategies are padded; padding is masked out by `valid`.
+    """
+    actors = [a for a in data.get("actors", []) if a.get("strategies")]
     if not actors:
-        raise ValueError("No valid actor data found")
-    
-    G = len(actors)  # Number of actors
-    K = max(len(strategies) for strategies in actors.values())  # Max strategies per actor
-    if K > 3:
-        K = 3  # Limit to 3 strategies
-    
-    # Initialize arrays
-    delta_raw = np.zeros((G, K))
-    private_cost = np.zeros((G, K))
-    weight = np.zeros((G, K))
-    payoff_base = np.zeros((G, K))  # Base payoffs from infer_payoffs
-    initial_shares = np.zeros((G, K))
-    
-    # Fill arrays
-    for g, sector in enumerate(sector_names):
-        strategies = actors[sector][:K]  # Take first K strategies
-        for k, strategy in enumerate(strategies):
-            delta_raw[g, k] = strategy['delta']
-            private_cost[g, k] = strategy['private_cost']
-            weight[g, k] = strategy['weight']
-            payoff_base[g, k] = strategy['payoff_base']
-            initial_shares[g, k] = strategy['behavior_share']
-            
-            if g == 0 and k < len(strategy_ids):  # Collect strategy IDs from first actor
-                strategy_ids.append(strategy['strategy_id'])
-    
-    # Fill strategy_ids if not enough
-    while len(strategy_ids) < K:
-        strategy_ids.append(f"Strategy_{len(strategy_ids)+1}")
-    
-    # Normalize shares to sum to 1 per actor
-    for g in range(G):
-        row_sum = np.sum(initial_shares[g, :])
-        if row_sum > 0:
-            initial_shares[g, :] /= row_sum
-        else:
-            initial_shares[g, :] = 1/K
-    
-    return delta_raw, private_cost, weight, payoff_base, initial_shares, sector_names, strategy_ids
+        raise ValueError("No actor strategy data provided")
+    G = len(actors)
+    K = max(len(a["strategies"]) for a in actors)
 
-def run_simulation(rows: List[List], P_baseline: float, P_target: float, max_epochs: int, scale: Optional[float] = None) -> SimulationResult:
-    """Run evolutionary game theory simulation."""
-    
-    if not rows:
-        raise ValueError("No data provided for simulation")
-    
-    # Parse input data - includes base payoffs
-    delta_raw, private_cost, weight, payoff_base, initial_shares, sector_names, strategy_ids = parse_rows_to_arrays(rows)
-    
-    G, K = delta_raw.shape
-    
-    # DEBUG: Print simulation setup
-    print(f"DEBUG SIMULATION: Baseline={P_baseline:.3f}, Target={P_target:.3f}")
-    print(f"DEBUG SIMULATION: {G} actors, {K} strategies per actor")
-    print(f"DEBUG SIMULATION: Target direction={'DOWN' if P_target < P_baseline else 'UP'}")
-    
-    # Determine scale for normalization
-    if scale is None:
-        if 0 <= abs(P_baseline) <= 1:
-            scale = 1.0
-        else:
-            scale = abs(P_baseline) if P_baseline != 0 else 1.0
-    
-    # Initialize storage arrays
-    P_series = []
-    share_history = np.zeros((G, K, max_epochs))
-    payoff_history = np.zeros((G, K, max_epochs))
-    
-    # Set initial shares
-    share = initial_shares.copy()
-    t_hit = None
-    
-    # Determine if we're moving towards target (up or down)
-    target_direction = P_target < P_baseline
-    progress_needed = abs(P_target - P_baseline)
-    
-    # Higher learning rate for more dynamic behavior
-    learning_rate = 0.3
-    
-    # Initialize progress_made to avoid UnboundLocalError
-    progress_made = 0.0
-    
+    delta = np.zeros((G, K))
+    cost = np.zeros((G, K))
+    payoff = np.full((G, K), np.nan)
+    share0 = np.zeros((G, K))
+    valid = np.zeros((G, K), dtype=bool)
+    ids, descs = [], []
+
+    for g, a in enumerate(actors):
+        strats = a["strategies"]
+        ids.append([s.get("id", f"S{k+1}") for k, s in enumerate(strats)])
+        descs.append([s.get("description", "") for s in strats])
+        for k, s in enumerate(strats):
+            delta[g, k] = float(s.get("delta") or 0.0)
+            cost[g, k] = float(s.get("private_cost") or 0.0)
+            payoff[g, k] = float(s.get("payoff_epoch_0") or 0.0)
+            sh = s.get("behavior_share_epoch_0")
+            share0[g, k] = float(sh) if sh is not None else np.nan
+        n = len(strats)
+        valid[g, :n] = True
+        # Missing shares: spread the remainder evenly
+        known = share0[g, :n]
+        if np.isnan(known).all():
+            share0[g, :n] = 1.0 / n
+        elif np.isnan(known).any():
+            share0[g, :n] = np.where(np.isnan(known), np.nanmin(known), known)
+        # Padding placeholders
+        if n < K:
+            payoff[g, n:] = np.nanmin(payoff[g, :n])
+            share0[g, n:] = 0.0
+        share0[g] = np.maximum(share0[g], 0.0)
+        share0[g] /= share0[g].sum()
+
+    baseline = float(data["baseline"])
+    target = float(data["target"])
+    if baseline == target:
+        raise ValueError("Baseline and target cannot be equal")
+
+    return SystemModel(
+        actor_names=[a.get("sector", f"Actor {g+1}") for g, a in enumerate(actors)],
+        strategy_ids=ids, descriptions=descs,
+        delta=delta, cost=cost, payoff=payoff, share0=share0, valid=valid,
+        baseline=baseline, target=target,
+        unit=data.get("unit", ""), metric_name=data.get("metric_name", ""),
+        value_per_unit_gbp_m=float(data.get("value_per_unit_gbp_m") or 0.0),
+    )
+
+
+def run_simulation(model: SystemModel, incentives: Optional[np.ndarray] = None,
+                   max_epochs: int = DEFAULT_MAX_EPOCHS) -> SimulationResult:
+    """Replicator dynamics with fixed pay-offs (plus optional incentives, £m)."""
+    payoff = model.payoff + (incentives if incentives is not None else 0.0)
+    spread = model.payoff.max(axis=1) - model.payoff.min(axis=1)
+    spread = np.where(spread > 1e-12, spread, 1.0)[:, None]
+
+    gap = abs(model.target - model.baseline)
+    direction = -1 if model.target < model.baseline else 1
+    share = model.share0.copy()
+    history, P_series, t_hit = [], [], None
+
     for t in range(max_epochs):
-        # Calculate current headline metric
-        P_t = P_baseline + np.sum(delta_raw * share)
-        P_series.append(float(P_t))
-        
-        # Better progress calculation
-        if progress_needed > 0:
-            if target_direction:  # Moving down (P_target < P_baseline)
-                progress_made = max(0, (P_baseline - P_t) / progress_needed)
-            else:  # Moving up (P_target > P_baseline)
-                progress_made = max(0, (P_t - P_baseline) / progress_needed)
-        else:
-            progress_made = 1.0
-        
-        # Cap progress at 1.0
-        progress_made = min(progress_made, 1.0)
-        
-        # DEBUG: Print every 10 epochs
-        if t % 10 == 0:
-            print(f"DEBUG SIMULATION: Epoch {t}, P_t={P_t:.6f}, Progress={(progress_made*100):.1f}%")
-        
-        # Calculate dynamic payoffs with enhanced bonuses
-        payoff = np.zeros((G, K))
-        
-        for g in range(G):
-            for k in range(K):
-                # Start with the pre-computed base payoff from infer_payoffs
-                base_payoff = payoff_base[g, k]
-                
-                # Dynamic payoff components
-                # 1. System progress bonus (rewards collective progress)
-                progress_bonus = progress_made * 0.5
-                
-                # 2. Strategy effectiveness bonus (rewards strategies that help reach target)
-                strategy_effectiveness = 0.0
-                if target_direction and delta_raw[g, k] < 0:  # Strategy helps move toward lower target
-                    strategy_effectiveness = abs(delta_raw[g, k]) * share[g, k] * 2.0
-                elif not target_direction and delta_raw[g, k] > 0:  # Strategy helps move toward higher target
-                    strategy_effectiveness = delta_raw[g, k] * share[g, k] * 2.0
-                
-                # 3. Coordination bonus (slight bonus for strategies being used by others)
-                coordination_bonus = np.mean(share[:, k]) * 0.1
-                
-                # Final payoff calculation
-                payoff[g, k] = base_payoff + progress_bonus + strategy_effectiveness + coordination_bonus
-                
-                # Ensure minimum positive payoff for stability
-                payoff[g, k] = max(payoff[g, k], EPSILON)
-        
-        # Additional debug info after payoff calculation
-        if t % 10 == 0:
-            print(f"  Sample payoffs: {payoff[0, :].round(6)}")
-            print(f"  Sample shares: {share[0, :].round(3)}")
-        
-        # Store current state
-        share_history[:, :, t] = share
-        payoff_history[:, :, t] = payoff
-        
-        # Check stopping condition
-        if target_direction and P_t <= P_target:
+        P_t = model.baseline + float(np.sum(model.delta * (share - model.share0)))
+        P_series.append(P_t)
+        history.append(share.copy())
+        if direction * (P_t - model.target) >= -TARGET_TOLERANCE * gap:
             t_hit = t
             break
-        elif not target_direction and P_t >= P_target:
-            t_hit = t
-            break
-        
-        # Replicator dynamics update with stronger response
-        if t < max_epochs - 1:
-            new_share = share.copy()
-            
-            for g in range(G):
-                # Calculate average payoff for this actor
-                avg_payoff_g = np.sum(share[g, :] * payoff[g, :])
-                
-                if avg_payoff_g > EPSILON:
-                    # Enhanced replicator dynamics with stronger fitness differences
-                    for k in range(K):
-                        fitness_diff = payoff[g, k] - avg_payoff_g
-                        # Amplify fitness differences for more dynamic behavior
-                        amplified_diff = fitness_diff * 1.5
-                        new_share[g, k] = share[g, k] + learning_rate * share[g, k] * amplified_diff
-                        
-                        # Ensure non-negative with higher minimum
-                        new_share[g, k] = max(new_share[g, k], EPSILON * 10)
-                
-                # Renormalize to ensure shares sum to 1
-                row_sum = np.sum(new_share[g, :])
-                if row_sum > EPSILON:
-                    new_share[g, :] /= row_sum
-                else:
-                    new_share[g, :] = 1/K
-            
-            share = new_share
-    
-    # Trim arrays to actual simulation length
-    actual_length = len(P_series)
-    share_trimmed = share_history[:, :, :actual_length]
-    payoff_trimmed = payoff_history[:, :, :actual_length]
-    
-    return SimulationResult(
-        P_series=P_series,
-        share=share_trimmed.tolist(),
-        payoff=payoff_trimmed.tolist(),
-        t_hit=t_hit
-    )
+        avg = np.sum(share * payoff, axis=1, keepdims=True)
+        share = share * np.exp(np.clip(LEARNING_RATE * (payoff - avg) / spread, -50, 50))
+        share = np.maximum(share, MIN_SHARE) * model.valid
+        share /= share.sum(axis=1, keepdims=True)
 
-def generate_plots(result: SimulationResult, P_baseline: float, P_target: float, sector_names: List[str]) -> Tuple[str, str, str]:
-    """Generate matplotlib plots and return filenames."""
-    
-    plot_dir = "static/plots"
+    return SimulationResult(P_series=P_series, share=np.stack(history, axis=2), t_hit=t_hit)
+
+
+def _package_rows(model: SystemModel, pkg) -> List[dict]:
+    rows = []
+    for g, k in enumerate(pkg.choice):
+        n = len(model.strategy_ids[g])
+        rows.append({
+            "actor": model.actor_names[g],
+            "strategy_id": model.strategy_ids[g][k] if k < n else "-",
+            "description": model.descriptions[g][k] if k < n else "",
+            "payoff": float(model.payoff[g, k]),
+            "incentive": float(pkg.incentives[g]),
+            "delta": float(model.delta[g, k]),
+        })
+    return rows
+
+
+def analyse(model: SystemModel, max_epochs: int = DEFAULT_MAX_EPOCHS) -> dict:
+    """Run the no-incentive simulation, find incentives, re-simulate, and plot."""
+    inc = find_incentives(model.payoff, model.delta, model.share0, model.baseline, model.target,
+                          valid=model.valid)
+
+    G, K = model.payoff.shape
+    pi = np.zeros((G, K))
+    for g, k in enumerate(inc.best.choice):
+        pi[g, k] = inc.best.incentives[g]
+
+    free_run = run_simulation(model, None, max_epochs)
+    nudged_run = run_simulation(model, pi, max_epochs)
+    plots = generate_plots(model, free_run, nudged_run, inc)
+
+    def summary(pkg):
+        return {
+            "total_cost": pkg.total_cost,
+            "equilibrium_value": pkg.equilibrium_value,
+            "strategies": [model.strategy_ids[g][k] if k < len(model.strategy_ids[g]) else "-"
+                           for g, k in enumerate(pkg.choice)],
+        }
+
+    return {
+        "success": True,
+        "params": {
+            "baseline": model.baseline, "target": model.target, "unit": model.unit,
+            "metric_name": model.metric_name, "value_per_unit_gbp_m": model.value_per_unit_gbp_m,
+            "max_epochs": max_epochs,
+        },
+        "feasible": inc.feasible,
+        "no_incentive": {
+            "equilibrium_value": inc.no_incentive.equilibrium_value,
+            "reaches_target": free_run.t_hit is not None,
+            "t_hit": free_run.t_hit,
+            "final_value": free_run.P_series[-1],
+            "rows": _package_rows(model, inc.no_incentive),
+        },
+        "with_incentives": {
+            "total_cost": inc.best.total_cost,
+            "equilibrium_value": inc.best.equilibrium_value,
+            "reaches_target": nudged_run.t_hit is not None,
+            "t_hit": nudged_run.t_hit,
+            "final_value": nudged_run.P_series[-1],
+            "rows": _package_rows(model, inc.best),
+        },
+        "alternatives": [summary(p) for p in inc.alternatives],
+        "plot_files": plots,
+    }
+
+
+def generate_plots(model: SystemModel, free_run: SimulationResult, nudged_run: SimulationResult, inc) -> dict:
+    plot_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static", "plots")
     os.makedirs(plot_dir, exist_ok=True)
-    
-    # Convert back to numpy for plotting
-    share_array = np.array(result.share)
-    payoff_array = np.array(result.payoff)
-    epochs = list(range(len(result.P_series)))
-    
-    # Plot 1: Line plot of P_series
-    fig1, ax1 = plt.subplots(figsize=(10, 6))
-    ax1.plot(epochs, result.P_series, linewidth=2, label='Headline Metric')
-    ax1.axhline(y=P_target, color='red', linestyle='--', label=f'Target: {P_target:.3f}')
-    ax1.axhline(y=P_baseline, color='gray', linestyle=':', alpha=0.7, label=f'Baseline: {P_baseline:.3f}')
-    ax1.set_xlabel('Epoch')
-    ax1.set_ylabel('Metric Value')
-    # ax1.set_title('Headline Metric Over Time')
-    ax1.legend()
-    ax1.grid(True, alpha=0.3)
-    
-    filename1 = f"{uuid.uuid4().hex}_metric.png"
-    fig1.savefig(os.path.join(plot_dir, filename1), dpi=150, bbox_inches='tight')
-    plt.close(fig1)
-    
-    # Plot 2: Stacked area charts of shares
-    G = len(sector_names)
-    K = share_array.shape[1]  # Number of strategies
-    
-    fig2, axes2 = plt.subplots(G, 1, figsize=(12, 2*G), sharex=True)
-    if G == 1:
-        axes2 = [axes2]
-    
-    for g in range(G):
-        ax = axes2[g]
-        shares_g = share_array[g, :, :]  # K x T
-        
-        # Create stacked area plot
-        ax.stackplot(epochs, *shares_g, alpha=0.7, labels=[f'Strategy {k+1}' for k in range(K)])
-        
-        ax.set_ylabel('Share')
-        ax.set_title(f'{sector_names[g]} - Strategy Shares')
-        ax.legend(loc='center left', bbox_to_anchor=(1, 0.5))
-        ax.grid(True, alpha=0.3)
-        ax.set_ylim(0, 1)
-    
-    if G > 0:
-        axes2[-1].set_xlabel('Epoch')
-    
-    filename2 = f"{uuid.uuid4().hex}_shares.png"
-    fig2.savefig(os.path.join(plot_dir, filename2), dpi=150, bbox_inches='tight')
-    plt.close(fig2)
-    
-    # Plot 3: Heatmap of payoffs
-    fig3, axes3 = plt.subplots(1, G, figsize=(4*G, 6))
-    if G == 1:
-        axes3 = [axes3]
-    
-    for g in range(G):
-        ax = axes3[g]
-        payoffs_g = payoff_array[g, :, :]  # K x T
-        
-        im = ax.imshow(payoffs_g, aspect='auto', origin='lower', cmap='viridis')
-        ax.set_title(f'{sector_names[g][:15]}...' if len(sector_names[g]) > 15 else sector_names[g])
-        ax.set_xlabel('Epoch')
-        if g == 0:
-            ax.set_ylabel('Strategy')
-        ax.set_yticks(range(K))
-        ax.set_yticklabels([f'Strategy {k+1}' for k in range(K)])
-        
-        # Add colorbar
-        plt.colorbar(im, ax=ax, label='Payoff')
-    
-    filename3 = f"{uuid.uuid4().hex}_payoffs.png"
-    fig3.savefig(os.path.join(plot_dir, filename3), dpi=150, bbox_inches='tight')
-    plt.close(fig3)
-    
-    return filename1, filename2, filename3
+    unit = f" ({model.unit})" if model.unit else ""
+    files = {}
 
-def generate_sample_json(rows_path: str, out_path: str):
-    """Testing helper function."""
-    with open(rows_path, 'r') as f:
-        rows = json.load(f)
-    
-    # Default test parameters
-    result = run_simulation(
-        rows=rows,
-        P_baseline=100.0,
-        P_target=85.0,
-        max_epochs=50
-    )
-    
-    with open(out_path, 'w') as f:
-        json.dump(result.model_dump(), f, indent=2)
+    def save(fig, name):
+        filename = f"{uuid.uuid4().hex}_{name}.png"
+        fig.savefig(os.path.join(plot_dir, filename), dpi=150, bbox_inches='tight')
+        plt.close(fig)
+        files[name] = filename
+
+    # 1. Metric over time, with and without incentives
+    fig, ax = plt.subplots(figsize=(10, 5))
+    ax.plot(free_run.P_series, linewidth=2, color='#888888', label='No incentives')
+    ax.plot(nudged_run.P_series, linewidth=2, color='#007cba', label='With incentive package')
+    ax.axhline(model.target, color='#c0392b', linestyle='--', label=f'Target: {model.target:,.6g}')
+    ax.axhline(model.baseline, color='#555555', linestyle=':', alpha=0.7, label=f'Baseline: {model.baseline:,.6g}')
+    ax.set_xlabel('Round of adjustment')
+    ax.set_ylabel(f'Metric{unit}')
+    ax.legend()
+    ax.grid(True, alpha=0.3)
+    save(fig, 'metric')
+
+    # 2. Strategy shares per actor under the incentive package
+    G = len(model.actor_names)
+    fig, axes = plt.subplots(G, 1, figsize=(10, 1.8 * G), sharex=True, squeeze=False)
+    epochs = range(nudged_run.share.shape[2])
+    for g in range(G):
+        ax = axes[g, 0]
+        n = len(model.strategy_ids[g])
+        ax.stackplot(epochs, *nudged_run.share[g, :n, :], alpha=0.8, labels=model.strategy_ids[g])
+        ax.set_ylim(0, 1)
+        ax.set_ylabel('Share')
+        ax.set_title(model.actor_names[g], fontsize=10, loc='left')
+        ax.legend(loc='center left', bbox_to_anchor=(1, 0.5), fontsize=8)
+    axes[-1, 0].set_xlabel('Round of adjustment')
+    fig.tight_layout()
+    save(fig, 'shares')
+
+    # 3. Cost of progress: cheapest incentive spend for each reachable metric value
+    fig, ax = plt.subplots(figsize=(10, 5))
+    costs = [p.total_cost for p in inc.frontier]
+    values = [p.equilibrium_value for p in inc.frontier]
+    ax.step(costs, values, where='post', color='#007cba', linewidth=2)
+    ax.scatter(costs, values, color='#007cba', s=18, zorder=3)
+    ax.scatter([inc.best.total_cost], [inc.best.equilibrium_value], color='#c0392b', s=70, zorder=4,
+               label='Recommended package')
+    ax.axhline(model.target, color='#c0392b', linestyle='--', label='Target')
+    ax.set_xlabel('Total incentive spend (£m)')
+    ax.set_ylabel(f'Metric where the system settles{unit}')
+    ax.legend()
+    ax.grid(True, alpha=0.3)
+    save(fig, 'frontier')
+
+    return files

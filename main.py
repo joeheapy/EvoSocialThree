@@ -33,6 +33,24 @@ def format_number(value):
     except (ValueError, TypeError):
         return str(value)
 
+@app.template_filter('num')
+def num(value, signed=False):
+    """Readable number: thousands separators, ~3 significant figures for small values."""
+    if value is None:
+        return 'n/a'
+    try:
+        v = float(value) + 0.0  # + 0.0 turns -0.0 into 0.0
+    except (ValueError, TypeError):
+        return str(value)
+    if v == 0:
+        return '0'
+    sign = '+' if signed else ''
+    if abs(v) >= 100:
+        return f"{v:{sign},.0f}"
+    if abs(v) >= 1:
+        return f"{v:{sign},.1f}"
+    return f"{v:{sign}.3g}"
+
 # Store form results (in a real app, you'd use a database)
 results = {
     'problem': DEFAULT_PROBLEM_TEXT,
@@ -79,6 +97,8 @@ def submit_problem():
         results['payoffs_table_error'] = False
         results['payoffs_analysis'] = None
         results['payoffs_analysis_error'] = False
+        results['simulation_results'] = None
+        results['simulation_error'] = False
         
         # Redirect to the home page to display the form results
         return redirect(url_for('hello_world'))
@@ -154,163 +174,128 @@ def select_objective():
         results['payoffs_table_error'] = False
         results['payoffs_analysis'] = None
         results['payoffs_analysis_error'] = False
+        results['simulation_results'] = None
+        results['simulation_error'] = False
         print(f"System objective {objective_index} selected")
     
         return redirect(url_for('hello_world') + '#step-4-payoffs')
 
 
-# Change the route to accept GET requests for EventSource
+class PayoffsContainer:
+    """Payoff results for the templates: actors plus problem-level values."""
+    def __init__(self, actors, value_per_unit_gbp_m=None, value_rationale="", objective=None):
+        self.actors = actors
+        self.value_per_unit_gbp_m = value_per_unit_gbp_m
+        self.value_rationale = value_rationale
+        self.objective = objective or {}
+
+
+def _selected_objective():
+    """The selected outcome target as a dict, or None if none is selected."""
+    idx = results.get('selected_objective_index')
+    targets = results.get('outcome_targets')
+    if idx is None or not targets:
+        return None
+    try:
+        t = targets.targets[idx]
+    except (IndexError, AttributeError):
+        return None
+    return {
+        'metric_name': t.metric_name,
+        'unit': t.from_unit,
+        'baseline': float(t.from_value),
+        'target': float(t.to_value),
+        'timeframe_years': t.timeframe_years,
+    }
+
+
+def _payoff_inference_steps():
+    """
+    Infer payoffs then behaviour shares and store them in results.
+    Generator: yields (message, percent) progress updates and returns an
+    error message, or None on success.
+    """
+    if not results.get('actors_table'):
+        return 'No actors data available'
+    objective = _selected_objective()
+    if not objective:
+        return 'No outcome target selected'
+
+    actors_json = json.dumps([actor.model_dump() for actor in results['actors_table'].actors], indent=2)
+    problem = results.get('problem', '')
+
+    yield 'Estimating effects, costs and weights in real units...', 25
+    from api.openai.infer_payoffs import infer_payoffs
+    payoffs = infer_payoffs(problem, actors_json, objective)
+    if not payoffs:
+        results['payoffs_table_error'] = True
+        return 'Payoffs inference returned no data'
+
+    results['payoffs_table'] = PayoffsContainer(
+        payoffs.actors, payoffs.value_per_unit_gbp_m, payoffs.value_rationale, objective)
+    results['payoffs_table_error'] = False
+    results['simulation_results'] = None
+    results['simulation_error'] = False
+
+    yield 'Estimating current behaviour shares...', 70
+    from api.openai.infer_behavior_shares import infer_behavior_shares
+    try:
+        results['payoffs_table'].actors = infer_behavior_shares(problem, payoffs.actors, epoch=0)
+    except Exception as e:
+        print(f"Error during behaviour shares inference: {e}; continuing with payoffs only")
+    return None
+
+
+# GET is used by EventSource (streaming); POST is the plain form fallback
 @app.route('/infer_payoffs', methods=['GET', 'POST'])
 def infer_payoffs():
-    """Endpoint for inferring payoffs from actors data with streaming support"""
-    # Check if this is a GET request (EventSource) - streaming
     if request.method == 'GET':
         return infer_payoffs_stream()
-    else:
-        # POST request - keep existing non-streaming behavior for backwards compatibility
-        return infer_payoffs_non_stream()
+    return infer_payoffs_non_stream()
+
+
+def _drive(steps, on_progress=lambda message, pct: None):
+    """Run a progress generator to completion; return its error message (or None)."""
+    try:
+        while True:
+            on_progress(*next(steps))
+    except StopIteration as done:
+        return done.value
+    except Exception as e:
+        return str(e)
+
 
 def infer_payoffs_stream():
-    """Streaming version of payoffs inference"""
     def generate():
-        try:
-            if not results.get('actors_table'):
-                yield f"data: {json.dumps({'status': 'error', 'message': 'No actors data available'})}\n\n"
-                return
-                
-            yield f"data: {json.dumps({'status': 'starting', 'message': 'Initializing payoff calculations...'})}\n\n"
-            
-            print("\n--- INFERRING PAYOFFS (STREAMING) ---")
-            
-            # Convert actors data to JSON string for the API
-            actors_json = json.dumps([actor.model_dump() for actor in results['actors_table'].actors], indent=2)
-            problem = results.get('problem', '')
-            
-            # Get the selected system objective
-            selected_index = results.get('selected_objective_index')
-            system_objective = "the social problem"  # default
-            
-            if selected_index is not None and results.get('outcome_targets'):
-                try:
-                    system_objective = results['outcome_targets'].targets[selected_index].metric_name
-                    print(f"Using system objective: {system_objective}")
-                except (IndexError, AttributeError):
-                    print("Could not retrieve system objective, using default")
-            
-            yield f"data: {json.dumps({'status': 'progress', 'message': 'Estimating values...', 'progress': 25})}\n\n"
-            
-            # Call the payoffs inference API
-            from api.openai.infer_payoffs import infer_payoffs
-            payoffs_data = infer_payoffs(problem, actors_json, system_objective)
-            
-            yield f"data: {json.dumps({'status': 'progress', 'message': 'Processing payoffs data...', 'progress': 50})}\n\n"
-            
-            if payoffs_data:
-                # Create a simple container object to match the template expectations
-                class PayoffsContainer:
-                    def __init__(self, actors):
-                        self.actors = actors
-                
-                results['payoffs_table'] = PayoffsContainer(payoffs_data)
-                results['payoffs_table_error'] = False
-                print("Payoffs inference successful")
-                
-                yield f"data: {json.dumps({'status': 'progress', 'message': 'Calculating behaviour shares...', 'progress': 70})}\n\n"
-                
-                # AUTOMATICALLY CALCULATE BEHAVIOR SHARES
-                print("\n--- AUTO-INFERRING BEHAVIOR SHARES ---")
-                
-                from api.openai.infer_behavior_shares import infer_behavior_shares as infer_behavior_shares_fn
-                try:
-                    actors_with_behavior_shares = infer_behavior_shares_fn(problem, payoffs_data, epoch=0)
-                    
-                    if actors_with_behavior_shares:
-                        results['payoffs_table'] = PayoffsContainer(actors_with_behavior_shares)
-                        print("Behavior shares inference successful")
-                    else:
-                        print("Behavior shares inference returned no data, keeping payoffs data")
-                        
-                except Exception as e:
-                    print(f"Error during automatic behavior shares inference: {e}")
-                    print("Continuing with payoffs data only")
-                
-                yield f"data: {json.dumps({'status': 'complete', 'message': 'Payoffs calculation complete!', 'progress': 100})}\n\n"
-                
-            else:
-                results['payoffs_table_error'] = True
-                yield f"data: {json.dumps({'status': 'error', 'message': 'Payoffs inference returned no data'})}\n\n"
-                
-        except Exception as e:
-            print(f"Error during payoffs inference: {e}")
+        def event(payload):
+            return f"data: {json.dumps(payload)}\n\n"
+
+        yield event({'status': 'starting', 'message': 'Initialising payoff calculations...'})
+        steps = _payoff_inference_steps()
+        while True:
+            try:
+                message, pct = next(steps)
+            except StopIteration as done:
+                error = done.value
+                break
+            except Exception as e:
+                error = str(e)
+                break
+            yield event({'status': 'progress', 'message': message, 'progress': pct})
+        if error:
             results['payoffs_table_error'] = True
-            yield f"data: {json.dumps({'status': 'error', 'message': str(e)})}\n\n"
-    
+            yield event({'status': 'error', 'message': error})
+        else:
+            yield event({'status': 'complete', 'message': 'Payoffs calculation complete!', 'progress': 100})
+
     return Response(generate(), mimetype='text/event-stream')
 
+
 def infer_payoffs_non_stream():
-    """Non-streaming version (your existing code)"""
-    if results.get('actors_table'):
-        print("\n--- INFERRING PAYOFFS ---")
-        
-        # Convert actors data to JSON string for the API
-        actors_json = json.dumps([actor.model_dump() for actor in results['actors_table'].actors], indent=2)
-        problem = results.get('problem', '')
-        
-        # Get the selected system objective
-        selected_index = results.get('selected_objective_index')
-        system_objective = "the social problem"  # default
-        
-        if selected_index is not None and results.get('outcome_targets'):
-            try:
-                system_objective = results['outcome_targets'].targets[selected_index].metric_name
-                print(f"Using system objective: {system_objective}")
-            except (IndexError, AttributeError):
-                print("Could not retrieve system objective, using default")
-        
-        # Call the payoffs inference API
-        from api.openai.infer_payoffs import infer_payoffs
-        try:
-            payoffs_data = infer_payoffs(problem, actors_json, system_objective)
-            if payoffs_data:
-                # Create a simple container object to match the template expectations
-                class PayoffsContainer:
-                    def __init__(self, actors):
-                        self.actors = actors
-                
-                results['payoffs_table'] = PayoffsContainer(payoffs_data)
-                results['payoffs_table_error'] = False
-                print("Payoffs inference successful")
-                
-                # AUTOMATICALLY CALCULATE BEHAVIOR SHARES
-                print("\n--- AUTO-INFERRING BEHAVIOR SHARES ---")
-                
-                # Call the behavior shares inference API
-                from api.openai.infer_behavior_shares import infer_behavior_shares as infer_behavior_shares_fn
-                try:
-                    actors_with_behavior_shares = infer_behavior_shares_fn(problem, payoffs_data, epoch=0)
-                    
-                    if actors_with_behavior_shares:
-                        results['payoffs_table'] = PayoffsContainer(actors_with_behavior_shares)
-                        print("Behavior shares inference successful")
-                    else:
-                        print("Behavior shares inference returned no data, keeping payoffs data")
-                        
-                except Exception as e:
-                    print(f"Error during automatic behavior shares inference: {e}")
-                    import traceback
-                    traceback.print_exc()
-                    print("Continuing with payoffs data only")
-                
-            else:
-                results['payoffs_table_error'] = True
-                print("Payoffs inference returned no data")
-        except Exception as e:
-            print(f"Error during payoffs inference: {e}")
-            results['payoffs_table_error'] = True
-    else:
-        print("No actors data available for payoffs inference")
+    error = _drive(_payoff_inference_steps())
+    if error:
+        print(f"Payoffs inference failed: {error}")
         results['payoffs_table_error'] = True
-    
     return redirect(url_for('hello_world') + '#step-4-payoffs')
 
 
@@ -367,50 +352,25 @@ def analyze_payoffs():
 
 @app.route('/get_simulation_data')
 def get_simulation_data():
-    """API endpoint to get simulation data as JSON"""
-    try:
-        if not results.get('payoffs_table'):
-            return jsonify({"error": "No payoffs data available"}), 404
-        
-        payoffs_table = results['payoffs_table']
-        rows = []
-        
-        if hasattr(payoffs_table, 'actors') and payoffs_table.actors:
-            for actor in payoffs_table.actors:
-                if hasattr(actor, 'strategies') and actor.strategies:
-                    for strategy in actor.strategies:
-                        row = [
-                            getattr(actor, 'sector', 'Unknown'),
-                            getattr(strategy, 'strategy_id', 'Strategy'),
-                            getattr(strategy, 'commitment_level', 'Medium'),
-                            float(getattr(strategy, 'delta', 0)),
-                            float(getattr(strategy, 'private_cost', 0)),
-                            float(getattr(strategy, 'weight', 1)),
-                            float(getattr(strategy, 'payoff_epoch_0', 0)) if hasattr(strategy, 'payoff_epoch_0') and strategy.payoff_epoch_0 not in [None, 'N/A'] else 0.0,
-                            float(getattr(strategy, 'behavior_share_epoch_0', 0.333)) if hasattr(strategy, 'behavior_share_epoch_0') and strategy.behavior_share_epoch_0 not in [None, 'N/A'] else 0.333,
-                            getattr(strategy, 'description', 'No description')
-                        ]
-                        rows.append(row)
-        
-        # Get baseline and target values - FIX: Use correct attribute names
-        baseline = 100.0
-        target = 85.0
-        
-        if (results.get('outcome_targets') and 
-            results.get('selected_objective_index') is not None):
-            selected_target = results['outcome_targets'].targets[results['selected_objective_index']]
-            baseline = float(getattr(selected_target, 'from_value', 100))
-            target = float(getattr(selected_target, 'to_value', 85))
-        
-        return jsonify({
-            "rows": rows,
-            "P_baseline": baseline,
-            "P_target": target,
-            "success": True
-        })
-        
-    except Exception as e:
-        return jsonify({"error": str(e)}), 500
+    """Model data for /simulate: target, value per unit and every actor's strategies."""
+    table = results.get('payoffs_table')
+    if not table or not table.actors:
+        return jsonify({"error": "No payoffs data available"}), 404
+    objective = _selected_objective() or table.objective
+    if not objective:
+        return jsonify({"error": "No outcome target selected"}), 404
+    return jsonify({
+        "success": True,
+        "baseline": objective['baseline'],
+        "target": objective['target'],
+        "unit": objective.get('unit', ''),
+        "metric_name": objective.get('metric_name', ''),
+        "value_per_unit_gbp_m": table.value_per_unit_gbp_m,
+        "actors": [
+            {"sector": a.sector, "strategies": [s.model_dump() for s in a.strategies]}
+            for a in table.actors
+        ],
+    })
 
 @app.route('/store_simulation_results', methods=['POST'])
 def store_simulation_results():

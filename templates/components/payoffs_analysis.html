@@ -24,7 +24,7 @@
             </span>
           </div>
           <span
-            class="payoff-category-badge {% if analysis.payoff_category == 'Best Performer' %}payoff-category-best {% elif analysis.payoff_category == 'Floor Strategy' %}payoff-category-floor {% elif analysis.payoff_category == 'Middle Ground' %}payoff-category-middle {% elif analysis.payoff_category == 'Marginal Strategy' %}payoff-category-marginal {% else %}payoff-category-default{% endif %}"
+            class="payoff-category-badge {% if analysis.payoff_category == 'Best Performer' %}payoff-category-best {% elif analysis.payoff_category in ('Loss-Making', 'Floor Strategy') %}payoff-category-floor {% elif analysis.payoff_category == 'Middle Ground' %}payoff-category-middle {% elif analysis.payoff_category == 'Marginal Strategy' %}payoff-category-marginal {% else %}payoff-category-default{% endif %}"
           >
             {{ analysis.payoff_category }}
           </span>

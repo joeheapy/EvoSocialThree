@@ -1,45 +1,59 @@
 """
 infer_payoffs.py
-Generate Δ-effect, private cost, and overall payoff for every
-(actor, strategy) tuple produced by the earlier `identify_actors` step.
+Estimate real-unit Δ-effects, private costs (£m) and actor weights for every
+(actor, strategy) produced by the actor-identification step, plus the social
+value of one unit of improvement, then calculate pay-offs in £ millions.
 
-The file exposes one public function:
-    infer_payoffs(problem_description: str, actors_json: str) -> List[ActorEntry]
+Public function:
+    infer_payoffs(problem_description, actors_json, objective) -> PayoffsResponse | None
 """
 
 from __future__ import annotations
 
 import os
-from typing import List
+from typing import List, Optional
 
 from langchain_openai import ChatOpenAI
 from langchain.prompts import ChatPromptTemplate
 from langchain.output_parsers import PydanticOutputParser
 from pydantic import BaseModel, Field
 
-# Data models – Strategy now has weight instead of payoff
+# Data models
+#
+# All quantities are in real units so that pay-offs and incentives can be read
+# as money:
+#   * delta (and its range) is in the units of the selected outcome metric
+#     (e.g. "prisoners", "% of children"), signed as a change in the metric.
+#   * private_cost (and its range) is in £ millions over the target timeframe.
+#   * value_per_unit_gbp_m (problem level) converts one unit of improvement in
+#     the metric into £ millions of social value.
+#   * payoff_epoch_0 = weight × value_per_unit × improvement − private_cost (£m)
 class Strategy(BaseModel):
     id: str = Field(description="Strategy ID in the format '[actorID-index]' (e.g., 'CG-1')")
     description: str = Field(description="Brief description of the strategy")
     commitment_level: str = Field(description="Level of commitment: 'High', 'Medium', or 'Low'")
-    # Newly inferred numbers
     delta: float = Field(
-        description="Estimated change the strategy causes in the target metric "
-                    "(negative number improves the situation, positive makes it worse)."
+        description="Central estimate of the change in the outcome metric, in the metric's own units, "
+                    "if this actor put all of its effort into this strategy for the whole timeframe. "
+                    "Signed as a change in the metric (negative lowers the metric, positive raises it)."
     )
+    delta_low: Optional[float] = Field(default=None, description="Lower end of the plausible range for delta")
+    delta_high: Optional[float] = Field(default=None, description="Upper end of the plausible range for delta")
     private_cost: float = Field(
-        description="Estimated financial or political cost to the actor, "
-                    "expressed in arbitrary 'cost units'."
+        description="Central estimate of the cost to the actor in £ millions over the timeframe, "
+                    "including monetised political/reputational cost. Never negative."
     )
-    # Calculated payoff field (optional, will be set after calculation)
-    payoff_epoch_0: float = Field(
+    cost_low: Optional[float] = Field(default=None, description="Low plausible cost, £ millions")
+    cost_high: Optional[float] = Field(default=None, description="High plausible cost, £ millions")
+    # Calculated in maths/calculate_payoffs.py (not by the LLM)
+    payoff_epoch_0: Optional[float] = Field(
         default=None,
-        description="Calculated payoff for epoch 0 using the formula: weight * (-delta) - private_cost"
+        description="Calculated: weight × value_per_unit × improvement − private_cost, in £ millions"
     )
-    # Behavior share field (optional, will be set by behavior shares API)
-    behavior_share_epoch_0: float = Field(
+    # Set by the behaviour shares step
+    behavior_share_epoch_0: Optional[float] = Field(
         default=None,
-        description="Proportion of actor's behavior allocated to this strategy at epoch 0"
+        description="Proportion of actor's behaviour allocated to this strategy at epoch 0"
     )
 
 
@@ -50,99 +64,73 @@ class ActorEntry(BaseModel):
     actor_id: str
     weight: float = Field(
         description="How strongly the actor values improvement in the outcome target. "
-                    "Value between 0 and 1, where 1 means they deeply care about the outcome "
+                    "Value between 0 and 1, where 1 means they value it at its full social value "
                     "and 0 means they are indifferent to it."
     )
     strategies: List[Strategy]
 
 
-# Container class for the parser
 class PayoffsResponse(BaseModel):
+    value_per_unit_gbp_m: float = Field(
+        description="Social value, in £ millions, of improving the outcome metric by one unit "
+                    "(e.g. the public cost avoided per prisoner fewer). Always positive."
+    )
+    value_rationale: str = Field(description="One or two sentences explaining the value_per_unit_gbp_m estimate")
     actors: List[ActorEntry] = Field(description="List of actors with payoff data")
 
 
 # Prompt template
 _PAYOFF_PROMPT = """
-You are a UK social-policy analyst using evolutionary game theory to model social interventions.
+You are a UK social-policy analyst building a quantitative evolutionary game theory model.
+Your estimates feed a model that searches for the cheapest incentives that get the system to its target,
+so they must be in REAL UNITS and realistically calibrated. It is fine (and useful) if, without incentives,
+the actors' cheapest options do not reach the target.
 
-**Context**
-The target is to reduce this specific social problem: {problem_description}. 
+**Problem**
+{problem_description}
 
-The specific system objective being optimized is: {system_objective}
+**Outcome metric**
+- Metric: {metric_name}
+- Unit: {unit}
+- Current value (baseline): {baseline}
+- Target value: {target} (the target is to make the metric go {direction_word})
+- Gap to close: {gap} {unit}
+- Timeframe: {timeframe_years} years
 
-You will estimate two numbers for each strategy and one weight per actor:
+**Task 1: value of one unit of improvement (one number for the whole problem)**
+- **value_per_unit_gbp_m**: the social value, in £ millions, of improving the metric by ONE {unit}
+  (for example public costs avoided plus wellbeing gains). Use UK evidence (e.g. HM Treasury Green Book,
+  NAO, Home Office/MoJ unit cost estimates) where you can. Must be positive.
+- **value_rationale**: one or two sentences explaining it.
 
-**Task**  
-For each strategy in the JSON below, add these two numeric fields:
+**Task 2: for every strategy, add these numbers**
+1. **delta**: the change in the metric, in {unit}, if this actor put ALL of its relevant effort into this
+   strategy for the whole timeframe, compared with doing nothing. Sign it as a change in the metric:
+   negative lowers the metric, positive raises it. Effects of different actors add up.
+   - Calibrate against the gap of {gap} {unit}. A single actor's most ambitious strategy might plausibly close
+     somewhere from a few per cent to a large share of the gap, depending on how much leverage it really has.
+     Low-commitment strategies usually have small effects and can even move the metric the wrong way.
+   - Do NOT inflate effects to make the target reachable; be realistic.
+2. **delta_low** and **delta_high**: the lower and upper ends of a plausible range around delta.
+3. **private_cost**: the cost to THIS actor in £ millions over the timeframe. Include direct spending,
+   opportunity cost and a monetised estimate of political or reputational cost. Never negative.
+   Higher commitment normally costs more. Use realistic magnitudes for the actor (a charity's budget is not
+   a government department's).
+4. **cost_low** and **cost_high**: a plausible range around private_cost.
 
-1. **delta**: How much the strategy changes the target system objective: {system_objective}
-   - Negative values = improvement (moves toward the objective)
-   - Positive values = worsening (moves away from the objective)  
-   - Scale: typically between -0.15 to +0.05 (stronger effects, more negative for improvements)
-   - High commitment strategies should have larger negative deltas (-0.08 to -0.15)
-   - Medium commitment strategies: (-0.04 to -0.08)
-   - Low commitment strategies: (-0.01 to -0.04)
-   - Use exactly 3 decimal places
+**Task 3: one weight per actor**
+- **weight** (0.0 to 1.0): the share of the social value of improvement that this actor actually counts
+  in its own decisions. Base it on its UK track record (budgets, sustained actions), not rhetoric.
+  0.8-1.0 strong genuine commitment; 0.5-0.7 moderate; 0.2-0.4 limited; 0.0-0.1 indifferent.
 
-2. **private_cost**: Estimate the financial, reputational or political cost of the strategy to the actor
-   - Higher values = more costly for the actor
-   - Scale: value between 0.005 to 0.080 (reduced maximum to create better cost-benefit ratio)
-   - High commitment strategies: 0.020-0.080
-   - Medium commitment strategies: 0.010-0.040
-   - Low commitment strategies: 0.005-0.020
-   - Use exactly 3 decimal places
-
-**Actor Weight (one per actor)**
-For each actor, add this field at the actor level:
-
-3. **weight**: How strongly this actor genuinely values improvement in the outcome target
-   - Research the actor's historical actions, policies, and investments in the UK related to this issue
-   - Consider their track record of sustained commitment vs. rhetoric
-   - Look at their actual resource allocation and policy priorities
-   - Value between 0.0 and 1.0 where:
-     * 0.8-1.0 = Strong genuine commitment (consistent actions over time)
-     * 0.5-0.7 = Moderate genuine interest (some actions but not priority)
-     * 0.2-0.4 = Limited genuine interest (mostly rhetoric, minimal action)
-     * 0.0-0.1 = Minimal genuine interest (indifferent or conflicted priorities)
-   - Base estimates on observable UK policy actions, not stated intentions
-   - Use exactly 3 decimal places
-   - **This weight applies to ALL strategies for this actor**
-
-**Commitment Level Guidelines:**
-- **High commitment strategies**: Should have strong negative deltas (-0.08 to -0.15) but also high costs (0.040-0.080)
-- **Medium commitment strategies**: Moderate negative deltas (-0.04 to -0.08) with moderate costs (0.020-0.040)  
-- **Low commitment strategies**: Small negative deltas (-0.01 to -0.04) with low costs (0.005-0.020)
-
-This ensures a realistic trade-off where more ambitious strategies cost more but also achieve more.
-
-**Balance Guidelines:**
-- Ensure that for each actor, at least one strategy has positive raw payoff (where weight × (-delta) > private_cost)
-- Create a realistic cost-benefit spectrum across commitment levels
-- Aim for calculated payoffs distributed across a meaningful range, not clustered at minimum values
-- Consider that actors need at least some viable strategies to participate meaningfully
-
-**Research Guidelines for Weight Estimation**
-For each actor, consider their UK track record:
-- Government departments: Look at budget allocations, policy consistency, and outcomes
-- Local authorities: Examine their actual spending priorities and policy implementation
-- Charities/NGOs: Review their resource allocation and campaign focus areas
-- Private sector: Assess their genuine CSR investments vs. marketing claims
-- Consider whether their actions align with stated commitments over multiple years
-
-**Input Data**
+**Input actors and strategies**
 {actors_block}
 
-**Output Requirements**
-- Return the EXACT same JSON structure with:
-  - Two new numeric fields (delta, private_cost) added to each strategy
-  - One weight field added at the actor level (NOT at strategy level)
-- Keep all existing fields (id, description, commitment_level) unchanged
-- Ensure all weight values are between 0.0 and 1.0
-- Use exactly 3 decimal places for all numbers
-- Follow the commitment level guidelines to create realistic cost-benefit relationships
-- **Important**: The weight field should be at the actor level and apply to all strategies for that actor
-
-Return the result as a JSON object with an "actors" field containing the array of ActorEntry objects with the enhanced strategies.
+**Output requirements**
+- Return a JSON object with value_per_unit_gbp_m, value_rationale and an "actors" array.
+- Keep every existing field (sector, role..., actor_index, actor_id, strategy id, description,
+  commitment_level) exactly as given; add weight at actor level and the numeric fields to each strategy.
+- Do not add payoff_epoch_0 or behavior_share_epoch_0; they are calculated later.
 
 {format_instructions}
 """
@@ -150,7 +138,7 @@ Return the result as a JSON object with an "actors" field containing the array o
 # LangChain helpers
 def _get_llm() -> ChatOpenAI:
     return ChatOpenAI(
-        model_name="gpt-4o-mini",
+        model_name="gpt-4o",
         temperature=0.1,
         openai_api_key=os.getenv("OPENAI_API_KEY"),
     )
@@ -169,52 +157,62 @@ def _get_payoff_chain():
     return prompt | llm | parser
 
 # Public API
-def infer_payoffs(problem_description: str, actors_json: str, system_objective: str = "the social problem") -> List[ActorEntry]:
+def infer_payoffs(problem_description: str, actors_json: str, objective: dict) -> Optional[PayoffsResponse]:
     """
+    Estimate real-unit deltas, costs and weights for every (actor, strategy),
+    then calculate pay-offs in £ millions.
+
     Parameters
     ----------
     problem_description : str
-        The same free-text context fed into the actor-identification step.
+        The free-text problem fed into the earlier steps.
     actors_json : str
-        The raw JSON (list of ActorEntry) returned by that step.
-    system_objective : str
-        The selected system objective/target metric.
+        JSON list of ActorEntry objects from the actor-identification step.
+    objective : dict
+        The selected outcome target with keys metric_name, unit, baseline,
+        target and timeframe_years.
 
     Returns
     -------
-    List[ActorEntry]
-        Actors with `delta`, `private_cost`, `weight`, and calculated `payoff_epoch_0`
-        for each of their three strategies.
+    PayoffsResponse with payoff_epoch_0 filled in, or None on failure.
     """
+    from maths.calculate_payoffs import compute_payoffs, improvement_direction
+
+    baseline = float(objective["baseline"])
+    target = float(objective["target"])
+    direction = improvement_direction(baseline, target)
     chain = _get_payoff_chain()
-    
+
     try:
-        print(f"Sending to OpenAI:\n{actors_json[:500]}...")  # Debug print
         result = chain.invoke({
             "problem_description": problem_description,
-            "system_objective": system_objective,
-            "actors_block": actors_json
+            "metric_name": objective.get("metric_name", "the outcome metric"),
+            "unit": objective.get("unit") or "units",
+            "baseline": f"{baseline:g}",
+            "target": f"{target:g}",
+            "direction_word": "down" if direction < 0 else "up",
+            "gap": f"{abs(target - baseline):g}",
+            "timeframe_years": objective.get("timeframe_years", 5),
+            "actors_block": actors_json,
         })
-        print(f"Received from OpenAI: {len(result.actors) if result and result.actors else 0} actors")  # Debug print
-        
-        # Calculate payoffs using the algorithm from pay-off-formula.md
-        if result and result.actors:
-            from maths.calculate_payoffs import process_payoffs_data
-            _, _, updated_actors = process_payoffs_data(result.actors)
-            return updated_actors
-        else:
-            return []
-            
     except Exception as e:
         print(f"Error in payoffs chain: {e}")
         import traceback
         traceback.print_exc()
-        return []
+        return None
 
-# Example CLI usage (can be zapped later)
+    if not result or not result.actors:
+        return None
+
+    result.actors = compute_payoffs(result.actors, result.value_per_unit_gbp_m, direction)
+    return result
+
+
+# Example CLI usage
 if __name__ == "__main__":
     import json, sys
     _problem = sys.argv[1]
+    _objective = json.loads(sys.argv[2])
     _actors = json.loads(sys.stdin.read())
-    enriched = infer_payoffs(_problem, json.dumps(_actors, indent=2))
-    print(json.dumps([e.model_dump() for e in enriched], indent=2))
+    enriched = infer_payoffs(_problem, json.dumps(_actors, indent=2), _objective)
+    print(enriched.model_dump_json(indent=2) if enriched else "null")

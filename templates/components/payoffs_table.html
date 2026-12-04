@@ -1,4 +1,3 @@
-<!-- filepath: /Users/joeheapy/Documents/EvoSocialOne/templates/components/payoffs_table.html -->
 {% if not results.payoffs_table and not results.payoffs_table_error %}
 <!-- Trigger button when no data yet -->
 <div class="analysis-trigger">
@@ -25,300 +24,114 @@
     </div>
     <p id="progress-message">Starting calculation...</p>
   </div>
-
-  <!-- Streaming results container -->
-  <div id="payoff-results-stream" style="display: none">
-    <div class="outcome-targets-container">
-      <!-- Column explanations table (existing code) -->
-      <div class="outcome-targets-sources">
-        <h4>Column Explanations</h4>
-        <table style="width: 100%; border-collapse: collapse; font-size: 14px">
-          <thead>
-            <tr style="background-color: #f8f8f8">
-              <th
-                style="
-                  padding: 4px 8px;
-                  text-align: left;
-                  border-bottom: 1px solid #ddd;
-                  font-weight: 600;
-                "
-              >
-                Column
-              </th>
-              <th
-                style="
-                  padding: 4px 8px;
-                  text-align: left;
-                  border-bottom: 1px solid #ddd;
-                  font-weight: 600;
-                "
-              >
-                What it tells you
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <td style="padding: 4px 8px; border-bottom: 1px solid #eee">
-                <strong>Δ effect</strong> ("delta effect")
-              </td>
-              <td style="padding: 4px 8px; border-bottom: 1px solid #eee">
-                The benefit. The estimated impact on the headline problem. A
-                <strong>negative</strong> number means the strategy
-                <em>reduces</em> the problem; a <strong>positive</strong> number
-                means it <em>makes things worse</em>.
-              </td>
-            </tr>
-            <tr>
-              <td style="padding: 4px 8px; border-bottom: 1px solid #eee">
-                <strong>Private cost</strong>
-              </td>
-              <td style="padding: 4px 8px; border-bottom: 1px solid #eee">
-                The cost assesses the effort or burden borne by the actor to
-                pursue a strategy. It includes not just money, but also
-                political or reputational cost. Higher figures mean greater
-                cost.
-              </td>
-            </tr>
-            <tr>
-              <td style="padding: 4px 8px; border-bottom: 1px solid #eee">
-                <strong>Weight</strong>
-              </td>
-              <td style="padding: 4px 8px; border-bottom: 1px solid #eee">
-                How strongly this actor genuinely values improvement in the
-                outcome target. Based on their track record of actual actions in
-                the UK, not just stated intentions. Values range from 0
-                (indifferent) to 1 (deeply committed).
-              </td>
-            </tr>
-            <tr>
-              <td style="padding: 4px 8px; border-bottom: 1px solid #eee">
-                <strong>Pay-off</strong>
-              </td>
-              <td style="padding: 4px 8px; border-bottom: 1px solid #eee">
-                The overall attractiveness of the strategy to the actor.
-                Calculated as: weight × (−Δ effect) − private cost, with a
-                minimum floor to ensure positive values. Higher values indicate
-                more attractive strategies.
-              </td>
-            </tr>
-            <tr>
-              <td style="padding: 4px 8px"><strong>Behavior Share</strong></td>
-              <td style="padding: 4px 8px">
-                The proportion of the actor's current behavior allocated to this
-                strategy today. Based on recent UK policy actions, spending
-                patterns, and resource allocation. All strategies for an actor
-                sum to 1.000.
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-    </div>
-
-    <div class="payoffs-table-container">
-      <table>
-        <thead>
-          <tr>
-            <th>Sector Actor</th>
-            <th>Strategy ID</th>
-            <th>Commitment</th>
-            <th>Δ effect</th>
-            <th>Private cost</th>
-            <th>Weight</th>
-            <th>Pay-off</th>
-            <th>Behavior Share</th>
-            <th>Short description</th>
-          </tr>
-        </thead>
-        <tbody id="payoff-table-body">
-          <!-- Rows will be added dynamically -->
-        </tbody>
-      </table>
-    </div>
-  </div>
 </div>
 
 <script>
   function startPayoffCalculation() {
     const btn = document.getElementById('calculate-payoffs-btn')
     const progress = document.getElementById('payoff-progress')
-    const results = document.getElementById('payoff-results-stream')
     const progressFill = document.getElementById('progress-fill')
     const progressMessage = document.getElementById('progress-message')
-    const tableBody = document.getElementById('payoff-table-body')
 
     btn.style.display = 'none'
     progress.style.display = 'block'
 
-    // EventSource automatically uses GET method
+    // EventSource uses GET
     const eventSource = new EventSource('/infer_payoffs')
 
     eventSource.onmessage = function (event) {
       const data = JSON.parse(event.data)
-
       switch (data.status) {
         case 'starting':
         case 'progress':
           progressMessage.textContent = data.message
-          if (data.progress) {
-            progressFill.style.width = data.progress + '%'
-          }
+          if (data.progress) progressFill.style.width = data.progress + '%'
           break
-
-        case 'partial_result':
-          // Show results container if first result
-          if (tableBody.children.length === 0) {
-            results.style.display = 'block'
-          }
-
-          // Add actor's strategies to table
-          const actor = data.actor
-          actor.strategies.forEach((strat, index) => {
-            const row = document.createElement('tr')
-            row.innerHTML = `
-            ${
-              index === 0
-                ? `<td rowspan="${actor.strategies.length}">${actor.sector}</td>`
-                : ''
-            }
-            <td><strong>${strat.id}</strong></td>
-            <td>${strat.commitment_level}</td>
-            <td>${strat.delta >= 0 ? '+' : ''}${strat.delta.toFixed(3)}</td>
-            <td>${strat.private_cost.toFixed(3)}</td>
-            <td>${actor.weight.toFixed(3)}</td>
-            <td>${
-              strat.payoff_epoch_0 !== null
-                ? strat.payoff_epoch_0.toFixed(6)
-                : 'N/A'
-            }</td>
-            <td>${
-              strat.behavior_share_epoch_0 !== null
-                ? strat.behavior_share_epoch_0.toFixed(3)
-                : '<em>Calculating...</em>'
-            }</td>
-            <td>${strat.description}</td>
-          `
-            tableBody.appendChild(row)
-          })
-
-          if (data.progress) {
-            progressFill.style.width = data.progress + '%'
-          }
-          break
-
         case 'complete':
           progressMessage.textContent = data.message
           progressFill.style.width = '100%'
           eventSource.close()
-          // Reload the page to show results after a short delay
-          setTimeout(() => {
-            window.location.reload()
-          }, 1500)
+          setTimeout(() => window.location.reload(), 1000)
           break
-
         case 'error':
           progressMessage.textContent = 'Error: ' + data.message
           progressMessage.style.color = 'red'
           eventSource.close()
+          setTimeout(() => window.location.reload(), 2500)
           break
       }
     }
 
-    eventSource.onerror = function (event) {
-      console.error('EventSource error:', event)
+    eventSource.onerror = function () {
       progressMessage.textContent = 'Connection error occurred'
       progressMessage.style.color = 'red'
       eventSource.close()
-    }
-
-    eventSource.onopen = function (event) {
-      console.log('EventSource connection opened')
     }
   }
 </script>
 
 {% elif results.payoffs_table and results.payoffs_table.actors %}
-<!-- Column descriptions div (styled like Sources in outcome_targets) -->
+{% set table = results.payoffs_table %}
+{% set unit = table.objective.unit or 'units' %}
 <div class="outcome-targets-container">
+  <div class="outcome-targets-sources">
+    <h4>Value of one unit of improvement</h4>
+    <p>
+      <strong>£{{ table.value_per_unit_gbp_m | num }}m</strong> per {{ unit }}
+      improvement in <em>{{ table.objective.metric_name }}</em>
+      (baseline {{ table.objective.baseline | num }}, target
+      {{ table.objective.target | num }} over {{ table.objective.timeframe_years }} years).
+    </p>
+    {% if table.value_rationale %}<p>{{ table.value_rationale }}</p>{% endif %}
+  </div>
+
   <div class="outcome-targets-sources">
     <h4>Column Explanations</h4>
     <table style="width: 100%; border-collapse: collapse; font-size: 14px">
       <thead>
         <tr style="background-color: #f8f8f8">
-          <th
-            style="
-              padding: 4px 8px;
-              text-align: left;
-              border-bottom: 1px solid #ddd;
-              font-weight: 600;
-            "
-          >
-            Column
-          </th>
-          <th
-            style="
-              padding: 4px 8px;
-              text-align: left;
-              border-bottom: 1px solid #ddd;
-              font-weight: 600;
-            "
-          >
-            What it tells you
-          </th>
+          <th style="padding: 4px 8px; text-align: left; border-bottom: 1px solid #ddd; font-weight: 600">Column</th>
+          <th style="padding: 4px 8px; text-align: left; border-bottom: 1px solid #ddd; font-weight: 600">What it tells you</th>
         </tr>
       </thead>
       <tbody>
         <tr>
+          <td style="padding: 4px 8px; border-bottom: 1px solid #eee"><strong>Δ effect</strong> ({{ unit }})</td>
           <td style="padding: 4px 8px; border-bottom: 1px solid #eee">
-            <strong>Δ effect</strong> ("delta effect")
-          </td>
-          <td style="padding: 4px 8px; border-bottom: 1px solid #eee">
-            The benefit. The estimated impact on the headline problem. A
-            <strong>negative</strong> number means the strategy
-            <em>reduces</em> the problem; a <strong>positive</strong> number
-            means it <em>makes things worse</em>.
+            How much the metric would change if the actor put all its effort
+            into this strategy for the whole timeframe, in {{ unit }}. The
+            range below is the plausible low–high estimate. Effects of
+            different actors add up.
           </td>
         </tr>
         <tr>
+          <td style="padding: 4px 8px; border-bottom: 1px solid #eee"><strong>Private cost</strong> (£m)</td>
           <td style="padding: 4px 8px; border-bottom: 1px solid #eee">
-            <strong>Private cost</strong>
-          </td>
-          <td style="padding: 4px 8px; border-bottom: 1px solid #eee">
-            The cost assesses the effort or burden borne by the actor to pursue
-            a strategy. It includes not just money, but also political or
-            reputational cost. Higher figures mean greater cost.
+            The cost to the actor over the timeframe, in £ millions, including
+            a monetised estimate of political or reputational cost.
           </td>
         </tr>
         <tr>
+          <td style="padding: 4px 8px; border-bottom: 1px solid #eee"><strong>Weight</strong></td>
           <td style="padding: 4px 8px; border-bottom: 1px solid #eee">
-            <strong>Weight</strong>
-          </td>
-          <td style="padding: 4px 8px; border-bottom: 1px solid #eee">
-            How strongly this actor genuinely values improvement in the outcome
-            target. Based on their track record of actual actions in the UK, not
-            just stated intentions. Values range from 0 (indifferent) to 1
-            (deeply committed).
+            The share of the social value of improvement that this actor
+            actually counts in its own decisions, from 0 (indifferent) to 1
+            (counts it in full). Based on its UK track record.
           </td>
         </tr>
         <tr>
+          <td style="padding: 4px 8px; border-bottom: 1px solid #eee"><strong>Pay-off</strong> (£m)</td>
           <td style="padding: 4px 8px; border-bottom: 1px solid #eee">
-            <strong>Pay-off</strong>
-          </td>
-          <td style="padding: 4px 8px; border-bottom: 1px solid #eee">
-            The overall attractiveness of the strategy to the actor. Calculated
-            as: weight × (−Δ effect) − private cost, with a minimum floor to
-            ensure positive values. Higher values indicate more attractive
-            strategies.
+            How attractive the strategy is to the actor: weight × value per
+            unit × improvement − private cost. Negative means the actor loses
+            out by adopting it unless someone provides an incentive.
           </td>
         </tr>
         <tr>
-          <td style="padding: 4px 8px"><strong>Behavior Share</strong></td>
+          <td style="padding: 4px 8px"><strong>Behaviour share</strong></td>
           <td style="padding: 4px 8px">
-            The proportion of the actor's current behavior allocated to this
-            strategy today. Based on recent UK policy actions, spending
-            patterns, and resource allocation. All strategies for an actor sum
-            to 1.000.
+            How the actor's effort is split across its strategies today. Each
+            actor's shares sum to 1.
           </td>
         </tr>
       </tbody>
@@ -326,7 +139,6 @@
   </div>
 </div>
 
-<!-- Pay-off results table -->
 <div class="payoffs-table-container">
   <table>
     <thead>
@@ -334,55 +146,45 @@
         <th>Sector Actor</th>
         <th>Strategy ID</th>
         <th>Commitment</th>
-        <th>Δ effect</th>
-        <th>Private cost</th>
+        <th>Δ effect<br />({{ unit }})</th>
+        <th>Private cost<br />(£m)</th>
         <th>Weight</th>
-        <th>Pay-off</th>
-        <th>Behavior<br />Share</th>
+        <th>Pay-off<br />(£m)</th>
+        <th>Behaviour<br />share</th>
         <th>Short<br />description</th>
       </tr>
     </thead>
-
     <tbody>
-      {% for actor in results.payoffs_table.actors %} {% for strat in
-      actor.strategies %}
+      {% for actor in table.actors %} {% for strat in actor.strategies %}
       <tr>
         {% if loop.first %}
         <td rowspan="{{ actor.strategies|length }}">{{ actor.sector }}</td>
         {% endif %}
         <td><strong>{{ strat.id }}</strong></td>
         <td>{{ strat.commitment_level }}</td>
-        <td>{{ '%+.3f'|format(strat.delta) }}</td>
-        <td>{{ '%.3f'|format(strat.private_cost) }}</td>
-        <td>{{ '%.3f'|format(actor.weight) }}</td>
         <td>
-          {{ '%.6f'|format(strat.payoff_epoch_0) if strat.payoff_epoch_0 is not
-          none else 'N/A' }}
+          {{ strat.delta | num(signed=True) }}
+          {% if strat.delta_low is not none and strat.delta_high is not none %}
+          <br /><small>{{ strat.delta_low | num(signed=True) }} to {{ strat.delta_high | num(signed=True) }}</small>
+          {% endif %}
         </td>
         <td>
-          {% if strat.behavior_share_epoch_0 is not none %} {{
-          '%.3f'|format(strat.behavior_share_epoch_0) }} {% else %}
-          <em>Calculating...</em>
+          {{ strat.private_cost | num }}
+          {% if strat.cost_low is not none and strat.cost_high is not none %}
+          <br /><small>{{ strat.cost_low | num }} to {{ strat.cost_high | num }}</small>
           {% endif %}
+        </td>
+        <td>{{ '%.2f'|format(actor.weight) }}</td>
+        <td>{{ strat.payoff_epoch_0 | num(signed=True) }}</td>
+        <td>
+          {% if strat.behavior_share_epoch_0 is not none %}
+          {{ '%.3f'|format(strat.behavior_share_epoch_0) }}
+          {% else %}<em>n/a</em>{% endif %}
         </td>
         <td>{{ strat.description }}</td>
       </tr>
       {% endfor %} {% endfor %}
     </tbody>
-
-    <tfoot>
-      <tr>
-        <th>Sector Actor</th>
-        <th>Strategy ID</th>
-        <th>Commitment</th>
-        <th>Δ effect</th>
-        <th>Private cost</th>
-        <th>Weight</th>
-        <th>Pay-off</th>
-        <th>Behavior<br />Share</th>
-        <th>Short<br />description</th>
-      </tr>
-    </tfoot>
   </table>
 </div>
 

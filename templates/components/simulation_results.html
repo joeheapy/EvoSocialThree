@@ -1,80 +1,155 @@
 {% if results.simulation_results %}
+{% set sim = results.simulation_results %}
+{% set p = sim.params %}
+{% set unit = p.unit or '' %}
+{% set free = sim.no_incentive %}
+{% set best = sim.with_incentives %}
 <div class="simulation-results-container">
   <div class="simulation-summary">
-    <h3>Simulation Summary</h3>
+    <h3>Summary</h3>
     <div class="summary-stats">
       <div class="stat-item">
-        <span class="stat-label">Target Achievement:</span>
+        <span class="stat-label">Baseline:</span>
+        <span class="stat-value">{{ p.baseline | num }} {{ unit }}</span>
+      </div>
+      <div class="stat-item target-highlight">
+        <span class="stat-label">Target:</span>
+        <span class="stat-value">{{ p.target | num }} {{ unit }}</span>
+      </div>
+      <div class="stat-item">
+        <span class="stat-label">With no incentives the system settles at:</span>
         <span class="stat-value">
-          {% if results.simulation_results.t_hit is not none %} ✅ Reached at
-          epoch {{ results.simulation_results.t_hit }} {% else %} ❌ Not reached
-          in {{ results.simulation_results.total_epochs }} epochs {% endif %}
+          {{ free.equilibrium_value | num }} {{ unit }}
+          {% if free.reaches_target %}✅ target reached without intervention{% else %}❌ target not reached{% endif %}
         </span>
       </div>
       <div class="stat-item">
-        <span class="stat-label">Baseline Value:</span>
-        <span class="stat-value"
-          >{{
-          "%.3f"|format(results.simulation_results.simulation_params.P_baseline)
-          }}</span
-        >
-      </div>
-      <div class="stat-item">
-        <span class="stat-label">Final Value:</span>
-        <span class="stat-value"
-          >{{ "%.3f"|format(results.simulation_results.final_value) }}</span
-        >
-      </div>
-      <div class="stat-item target-highlight">
-        <span class="stat-label">Target Value:</span>
-        <span class="stat-value"
-          >{{
-          "%.3f"|format(results.simulation_results.simulation_params.P_target)
-          }}</span
-        >
+        <span class="stat-label">
+          {% if sim.feasible %}Cheapest incentive package that reaches the target:{% else %}Best achievable with incentives:{% endif %}
+        </span>
+        <span class="stat-value">
+          £{{ best.total_cost | num }}m, settling at {{ best.equilibrium_value | num }} {{ unit }}
+          {% if best.reaches_target %}
+          (✅ reached after {{ best.t_hit }} rounds of adjustment)
+          {% endif %}
+        </span>
       </div>
     </div>
+    {% if not sim.feasible %}
+    <p class="plot-description">
+      ⚠️ The target cannot be reached with these estimates, even if every actor
+      switched to its most effective strategy. The package below gets as close
+      as possible at the lowest cost. Consider a less ambitious target, adding
+      actors or strategies, or revisiting the Δ estimates.
+    </p>
+    {% endif %}
+  </div>
+
+  <div class="simulation-summary">
+    <h3>Recommended incentive package</h3>
+    <p class="plot-description">
+      Each incentive is the extra pay-off (£m over the timeframe) needed to make
+      the chosen strategy the actor's best option by a small margin. It can be
+      paid as a subsidy for that strategy, or applied as an equivalent penalty
+      on the actor's alternatives. £0 means the actor already prefers that
+      strategy.
+    </p>
+    <div class="payoffs-table-container">
+      <table>
+        <thead>
+          <tr>
+            <th>Actor</th>
+            <th>Encourage</th>
+            <th>Δ effect<br />({{ unit }})</th>
+            <th>Pay-off now<br />(£m)</th>
+            <th>Incentive<br />(£m)</th>
+            <th>Chooses with no incentives</th>
+            <th>Description</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in best.rows %}
+          {% set free_row = free.rows[loop.index0] %}
+          <tr>
+            <td>{{ row.actor }}</td>
+            <td><strong>{{ row.strategy_id }}</strong></td>
+            <td>{{ row.delta | num(signed=True) }}</td>
+            <td>{{ row.payoff | num(signed=True) }}</td>
+            <td>{% if row.incentive > 0 %}<strong>£{{ row.incentive | num }}m</strong>{% else %}£0{% endif %}</td>
+            <td>{{ free_row.strategy_id }}</td>
+            <td>{{ row.description }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    {% if sim.alternatives %}
+    <h4>Next-cheapest packages that also reach the target</h4>
+    <div class="payoffs-table-container">
+      <table>
+        <thead>
+          <tr>
+            <th>Total incentive (£m)</th>
+            <th>Settles at ({{ unit }})</th>
+            <th>Strategies encouraged</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for alt in sim.alternatives %}
+          <tr>
+            <td>£{{ alt.total_cost | num }}m</td>
+            <td>{{ alt.equilibrium_value | num }}</td>
+            <td>{{ alt.strategies | join(', ') }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% endif %}
   </div>
 
   <div class="simulation-plots">
-    <h3>Simulation Visualizations</h3>
+    <h3>Charts</h3>
 
     <div class="plot-container">
-      <h4>Headline Metric Over Time</h4>
+      <h4>Headline metric over time</h4>
       <img
-        src="{{ url_for('static', filename='plots/' + results.simulation_results.plot_files.metric_plot) }}"
-        alt="Metric progression over time"
+        src="{{ url_for('static', filename='plots/' + sim.plot_files.metric) }}"
+        alt="Metric over time with and without incentives"
         class="simulation-plot"
       />
       <p class="plot-description">
-        Shows how the target metric evolves over the simulation epochs. The red
-        dashed line indicates the target value.
+        Grey: actors respond to today's pay-offs with no intervention. Blue:
+        the same dynamics with the recommended incentive package. The red
+        dashed line is the target.
       </p>
     </div>
 
     <div class="plot-container">
-      <h4>Strategy Shares by Actor</h4>
+      <h4>Cost of progress</h4>
       <img
-        src="{{ url_for('static', filename='plots/' + results.simulation_results.plot_files.shares_plot) }}"
+        src="{{ url_for('static', filename='plots/' + sim.plot_files.frontier) }}"
+        alt="Cheapest incentive spend for each reachable metric value"
+        class="simulation-plot"
+      />
+      <p class="plot-description">
+        The cheapest incentive spend needed to reach each level of the metric.
+        Steep drops are good value; long flat stretches show where extra
+        progress gets expensive.
+      </p>
+    </div>
+
+    <div class="plot-container">
+      <h4>Strategy shares by actor, with incentives</h4>
+      <img
+        src="{{ url_for('static', filename='plots/' + sim.plot_files.shares) }}"
         alt="Strategy shares over time"
         class="simulation-plot"
       />
       <p class="plot-description">
-        Shows how actors allocate their behavior across different strategies
-        over time. Higher-payoff strategies tend to gain larger shares.
-      </p>
-    </div>
-
-    <div class="plot-container">
-      <h4>Strategy Payoffs by Actor</h4>
-      <img
-        src="{{ url_for('static', filename='plots/' + results.simulation_results.plot_files.payoffs_plot) }}"
-        alt="Strategy payoffs over time"
-        class="simulation-plot"
-      />
-      <p class="plot-description">
-        Heatmap showing the payoff values for each strategy over time. Brighter
-        colors indicate higher payoffs.
+        How each actor shifts its effort between strategies once the
+        incentives are in place.
       </p>
     </div>
   </div>

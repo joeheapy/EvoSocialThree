@@ -120,15 +120,15 @@
       <section id="step-6-simulation" class="content-section">
         <div class="step-heading">
           <span class="step-label-dark">Step 6</span>
-          <h2>Run evolutionary dynamics simulation</h2>
+          <h2>Simulate the system and find the incentives</h2>
         </div>
         <div>
           <p class="step-description">
-            Simulate how the system evolves over time using evolutionary game
-            theory. Actors will gradually shift towards higher-payoff
-            strategies, and we'll track how this affects the target metric. The
-            simulation will run until the target is reached or maximum epochs
-            are hit.
+            Simulate how actors shift towards their highest-pay-off strategies
+            and where the metric ends up with no intervention. Then search
+            every combination of strategies for the cheapest set of incentives
+            that moves the system to the target, and simulate again to
+            confirm it.
             <span class="time-label">2-5 seconds</span>
           </p>
         </div>
@@ -142,7 +142,7 @@
             class="analysis-button"
             id="simulationBtn"
           >
-            Run Simulation With Nudges
+            Simulate and Find Incentives
           </button>
           <div
             id="simulationStatus"
@@ -160,8 +160,12 @@
     <!-- Updated JavaScript for inline simulation results -->
     <script>
       async function runSimulation() {
-        const btn = document.getElementById('simulationBtn')
-        const status = document.getElementById('simulationStatus')
+        const btn =
+          document.getElementById('simulationBtn') ||
+          document.getElementById('retrySimulationBtn')
+        const status =
+          document.getElementById('simulationStatus') ||
+          btn.parentElement.appendChild(document.createElement('div'))
 
         // Disable button and show loading
         btn.disabled = true
@@ -186,30 +190,16 @@
             throw new Error(data.error || 'Failed to prepare simulation data')
           }
 
-          console.log(
-            'Simulation data prepared:',
-            data.rows.length,
-            'strategies'
-          )
-
-          if (data.rows.length === 0) {
+          if (!data.actors || data.actors.length === 0) {
             throw new Error('No strategy data found')
           }
 
-          status.innerHTML = 'Running evolutionary dynamics...'
+          status.innerHTML = 'Simulating and searching for incentives...'
 
-          // Run simulation
           const simResponse = await fetch('/simulate', {
             method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-            },
-            body: JSON.stringify({
-              rows: data.rows,
-              P_baseline: data.P_baseline,
-              P_target: data.P_target,
-              max_epochs: 100,
-            }),
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(data),
           })
 
           if (!simResponse.ok) {
@@ -249,7 +239,7 @@
 
           // Reset button state
           btn.disabled = false
-          btn.innerHTML = '🎯 Run Evolutionary Simulation'
+          btn.innerHTML = 'Simulate and Find Incentives'
           status.innerHTML = '❌ ' + error.message
           status.style.color = '#dc3545'
 
