@@ -75,6 +75,8 @@ class PayoffsResponse(BaseModel):
         description="Social value, in £ millions, of improving the outcome metric by one unit "
                     "(e.g. the public cost avoided per prisoner fewer). Always positive."
     )
+    value_per_unit_low: Optional[float] = Field(default=None, description="Lower end of the plausible range for value_per_unit_gbp_m")
+    value_per_unit_high: Optional[float] = Field(default=None, description="Upper end of the plausible range for value_per_unit_gbp_m")
     value_rationale: str = Field(description="One or two sentences explaining the value_per_unit_gbp_m estimate")
     actors: List[ActorEntry] = Field(description="List of actors with payoff data")
 
@@ -101,6 +103,7 @@ the actors' cheapest options do not reach the target.
 - **value_per_unit_gbp_m**: the social value, in £ millions, of improving the metric by ONE {unit}
   (for example public costs avoided plus wellbeing gains). Use UK evidence (e.g. HM Treasury Green Book,
   NAO, Home Office/MoJ unit cost estimates) where you can. Must be positive.
+- **value_per_unit_low** and **value_per_unit_high**: the lower and upper ends of a plausible range for it.
 - **value_rationale**: one or two sentences explaining it.
 
 **Task 2: for every strategy, add these numbers**
@@ -127,7 +130,8 @@ the actors' cheapest options do not reach the target.
 {actors_block}
 
 **Output requirements**
-- Return a JSON object with value_per_unit_gbp_m, value_rationale and an "actors" array.
+- Return a JSON object with value_per_unit_gbp_m, value_per_unit_low, value_per_unit_high,
+  value_rationale and an "actors" array.
 - Keep every existing field (sector, role..., actor_index, actor_id, strategy id, description,
   commitment_level) exactly as given; add weight at actor level and the numeric fields to each strategy.
 - Do not add payoff_epoch_0 or behavior_share_epoch_0; they are calculated later.
@@ -205,6 +209,12 @@ def infer_payoffs(problem_description: str, actors_json: str, objective: dict) -
         return None
 
     result.actors = compute_payoffs(result.actors, result.value_per_unit_gbp_m, direction)
+    # Tidy the value range: positive, ordered, and containing the central value
+    v = abs(result.value_per_unit_gbp_m)
+    lo = abs(result.value_per_unit_low) if result.value_per_unit_low is not None else v
+    hi = abs(result.value_per_unit_high) if result.value_per_unit_high is not None else v
+    result.value_per_unit_gbp_m = v
+    result.value_per_unit_low, result.value_per_unit_high = min(lo, hi, v), max(lo, hi, v)
     return result
 
 

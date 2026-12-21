@@ -183,9 +183,12 @@ def select_objective():
 
 class PayoffsContainer:
     """Payoff results for the templates: actors plus problem-level values."""
-    def __init__(self, actors, value_per_unit_gbp_m=None, value_rationale="", objective=None):
+    def __init__(self, actors, value_per_unit_gbp_m=None, value_rationale="", objective=None,
+                 value_per_unit_low=None, value_per_unit_high=None):
         self.actors = actors
         self.value_per_unit_gbp_m = value_per_unit_gbp_m
+        self.value_per_unit_low = value_per_unit_low
+        self.value_per_unit_high = value_per_unit_high
         self.value_rationale = value_rationale
         self.objective = objective or {}
 
@@ -232,7 +235,8 @@ def _payoff_inference_steps():
         return 'Payoffs inference returned no data'
 
     results['payoffs_table'] = PayoffsContainer(
-        payoffs.actors, payoffs.value_per_unit_gbp_m, payoffs.value_rationale, objective)
+        payoffs.actors, payoffs.value_per_unit_gbp_m, payoffs.value_rationale, objective,
+        payoffs.value_per_unit_low, payoffs.value_per_unit_high)
     results['payoffs_table_error'] = False
     results['simulation_results'] = None
     results['simulation_error'] = False
@@ -366,8 +370,11 @@ def get_simulation_data():
         "unit": objective.get('unit', ''),
         "metric_name": objective.get('metric_name', ''),
         "value_per_unit_gbp_m": table.value_per_unit_gbp_m,
+        "value_per_unit_low": getattr(table, 'value_per_unit_low', None),
+        "value_per_unit_high": getattr(table, 'value_per_unit_high', None),
         "actors": [
-            {"sector": a.sector, "strategies": [s.model_dump() for s in a.strategies]}
+            {"sector": a.sector, "weight": a.weight,
+             "strategies": [s.model_dump() for s in a.strategies]}
             for a in table.actors
         ],
     })

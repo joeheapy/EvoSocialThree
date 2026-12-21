@@ -77,7 +77,12 @@
   <div class="outcome-targets-sources">
     <h4>Value of one unit of improvement</h4>
     <p>
-      <strong>£{{ table.value_per_unit_gbp_m | num }}m</strong> per {{ unit }}
+      <strong>£{{ table.value_per_unit_gbp_m | num }}m</strong>
+      {% if table.value_per_unit_low is not none and table.value_per_unit_high is not none
+            and table.value_per_unit_low != table.value_per_unit_high %}
+      (range £{{ table.value_per_unit_low | num }}m to £{{ table.value_per_unit_high | num }}m)
+      {% endif %}
+      per {{ unit }}
       improvement in <em>{{ table.objective.metric_name }}</em>
       (baseline {{ table.objective.baseline | num }}, target
       {{ table.objective.target | num }} over {{ table.objective.timeframe_years }} years).

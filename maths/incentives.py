@@ -143,7 +143,7 @@ def find_incentives(payoff: np.ndarray, delta: np.ndarray, share0: np.ndarray,
     best = reaching[0] if feasible else frontier[-1]
 
     alternatives = []
-    if feasible and K ** G <= ENUMERATION_LIMIT:
+    if n_alternatives > 0 and feasible and K ** G <= ENUMERATION_LIMIT:
         choices = np.array(list(product(range(K), repeat=G)))
         idx = np.arange(G)
         total_cost = inc[idx, choices].sum(axis=1)

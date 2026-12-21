@@ -60,6 +60,15 @@ Analyses three representative strategies to show their economic attractiveness.
 - **Verification**: the simulation is re-run with the recommended incentives to confirm the target is reached.
 - **Output**: where the system settles without intervention, the recommended package (incentive per actor), alternatives, and charts of the metric over time, the cost of progress, and strategy shares.
 
+### 7. Uncertainty check (included in step 6)
+
+The LLM's numbers are guesses, so `maths/uncertainty.py` re-runs the model 2,000 times. Each run draws Δ effects and costs from their low–high ranges (triangular distribution), the value per unit from its range, and actor weights with ±10% noise. Because each actor settles on its best strategy, where the system ends up in each draw is calculated exactly. It reports:
+
+- how often the target is reached with no incentives, and with the recommended package
+- how reliably each actor switches to the strategy it is paid to adopt
+- the spread of the cheapest package's cost if the true numbers were known
+- a **robust package**: the cheapest one found that reaches the target in at least 90% of draws. Incentives are fitted on half the draws and tested on the other half. It comes from a search, so it is a good package rather than a proven optimum.
+
 ## Technical Architecture
 
 ### Backend

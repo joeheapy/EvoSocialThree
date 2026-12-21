@@ -26,6 +26,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 from maths.incentives import find_incentives
+from maths.uncertainty import UncertainInputs, check_uncertainty
 
 LEARNING_RATE = 2.0
 MIN_SHARE = 1e-6
@@ -48,6 +49,14 @@ class SystemModel:
     unit: str = ""
     metric_name: str = ""
     value_per_unit_gbp_m: float = 0.0
+    # Uncertainty inputs (ranges default to the central values)
+    delta_lo: Optional[np.ndarray] = None
+    delta_hi: Optional[np.ndarray] = None
+    cost_lo: Optional[np.ndarray] = None
+    cost_hi: Optional[np.ndarray] = None
+    weight: Optional[np.ndarray] = None   # G, None if not supplied
+    value_lo: Optional[float] = None
+    value_hi: Optional[float] = None
 
 
 @dataclass
@@ -61,8 +70,9 @@ def model_from_payload(data: dict) -> SystemModel:
     """
     Build the model from the JSON produced by /get_simulation_data:
     {baseline, target, unit, metric_name, value_per_unit_gbp_m,
-     actors: [{sector, strategies: [{id, description, delta, private_cost,
-                                     payoff_epoch_0, behavior_share_epoch_0}]}]}
+     value_per_unit_low, value_per_unit_high,
+     actors: [{sector, weight, strategies: [{id, description, delta, delta_low, delta_high,
+               private_cost, cost_low, cost_high, payoff_epoch_0, behavior_share_epoch_0}]}]}
     Actors with fewer strategies are padded; padding is masked out by `valid`.
     """
     actors = [a for a in data.get("actors", []) if a.get("strategies")]
@@ -76,7 +86,12 @@ def model_from_payload(data: dict) -> SystemModel:
     payoff = np.full((G, K), np.nan)
     share0 = np.zeros((G, K))
     valid = np.zeros((G, K), dtype=bool)
+    delta_lo, delta_hi, cost_lo, cost_hi = (np.zeros((G, K)) for _ in range(4))
+    weights = [a.get("weight") for a in actors]
     ids, descs = [], []
+
+    def num(x, default):
+        return default if x is None else float(x)
 
     for g, a in enumerate(actors):
         strats = a["strategies"]
@@ -86,6 +101,10 @@ def model_from_payload(data: dict) -> SystemModel:
             delta[g, k] = float(s.get("delta") or 0.0)
             cost[g, k] = float(s.get("private_cost") or 0.0)
             payoff[g, k] = float(s.get("payoff_epoch_0") or 0.0)
+            lo, hi = num(s.get("delta_low"), delta[g, k]), num(s.get("delta_high"), delta[g, k])
+            delta_lo[g, k], delta_hi[g, k] = min(lo, hi, delta[g, k]), max(lo, hi, delta[g, k])
+            lo, hi = num(s.get("cost_low"), cost[g, k]), num(s.get("cost_high"), cost[g, k])
+            cost_lo[g, k], cost_hi[g, k] = min(lo, hi, cost[g, k]), max(lo, hi, cost[g, k])
             sh = s.get("behavior_share_epoch_0")
             share0[g, k] = float(sh) if sh is not None else np.nan
         n = len(strats)
@@ -115,6 +134,9 @@ def model_from_payload(data: dict) -> SystemModel:
         baseline=baseline, target=target,
         unit=data.get("unit", ""), metric_name=data.get("metric_name", ""),
         value_per_unit_gbp_m=float(data.get("value_per_unit_gbp_m") or 0.0),
+        delta_lo=delta_lo, delta_hi=delta_hi, cost_lo=cost_lo, cost_hi=cost_hi,
+        weight=None if any(w is None for w in weights) else np.array(weights, dtype=float),
+        value_lo=data.get("value_per_unit_low"), value_hi=data.get("value_per_unit_high"),
     )
 
 
@@ -174,6 +196,43 @@ def analyse(model: SystemModel, max_epochs: int = DEFAULT_MAX_EPOCHS) -> dict:
     nudged_run = run_simulation(model, pi, max_epochs)
     plots = generate_plots(model, free_run, nudged_run, inc)
 
+    uncertainty = None
+    if model.weight is not None and model.value_per_unit_gbp_m:
+        mc = check_uncertainty(UncertainInputs(
+            delta=model.delta, delta_lo=model.delta_lo, delta_hi=model.delta_hi,
+            cost=model.cost, cost_lo=model.cost_lo, cost_hi=model.cost_hi,
+            weight=model.weight, value=model.value_per_unit_gbp_m,
+            value_lo=model.value_lo, value_hi=model.value_hi,
+            share0=model.share0, valid=model.valid,
+            baseline=model.baseline, target=model.target,
+        ), inc.best.choice, inc.best.incentives, inc.margins)
+        plots["uncertainty"] = plot_uncertainty(model, mc, inc.best.total_cost)
+        robust = mc["robust"]
+        uncertainty = {
+            "n_draws": mc["n_draws"],
+            "confidence": mc["confidence"],
+            "no_incentive": mc["no_incentive"],
+            "recommended": {k: v for k, v in mc["recommended"].items() if k != "switch_rate"},
+            "switch_rows": [
+                {"actor": model.actor_names[g], "strategy_id": model.strategy_ids[g][k],
+                 "incentive": float(inc.best.incentives[g]), "switch_rate": float(mc["recommended"]["switch_rate"][g])}
+                for g, k in enumerate(inc.best.choice)
+            ],
+            "cheapest_cost": mc["cheapest_cost"],
+            "robust": None if robust is None else {
+                "total_cost": robust["total_cost"],
+                "success_rate": robust["success_rate"],
+                "extra_cost": robust["total_cost"] - inc.best.total_cost,
+                "rows": [
+                    {"actor": model.actor_names[g], "strategy_id": model.strategy_ids[g][k],
+                     "description": model.descriptions[g][k], "incentive": float(robust["incentives"][g]),
+                     "central_strategy_id": model.strategy_ids[g][inc.best.choice[g]],
+                     "central_incentive": float(inc.best.incentives[g])}
+                    for g, k in enumerate(robust["choice"])
+                ],
+            },
+        }
+
     def summary(pkg):
         return {
             "total_cost": pkg.total_cost,
@@ -206,6 +265,7 @@ def analyse(model: SystemModel, max_epochs: int = DEFAULT_MAX_EPOCHS) -> dict:
             "rows": _package_rows(model, inc.best),
         },
         "alternatives": [summary(p) for p in inc.alternatives],
+        "uncertainty": uncertainty,
         "plot_files": plots,
     }
 
@@ -266,3 +326,46 @@ def generate_plots(model: SystemModel, free_run: SimulationResult, nudged_run: S
     save(fig, 'frontier')
 
     return files
+
+
+def plot_uncertainty(model: SystemModel, mc: dict, central_cost: float) -> str:
+    """Where the system settles across draws, and the spread of the cheapest cost."""
+    plot_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static", "plots")
+    os.makedirs(plot_dir, exist_ok=True)
+    unit = f" ({model.unit})" if model.unit else ""
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13, 4.8))
+
+    series = [("No incentives", mc["free_values"], '#888888'),
+              ("Recommended package", mc["central_values"], '#007cba')]
+    if mc["robust_values"] is not None:
+        series.append((f"Robust package ({mc['confidence']:.0%})", mc["robust_values"], '#2e8b57'))
+    all_vals = np.concatenate([v for _, v, _ in series] + [[model.target, model.baseline]])
+    bins = np.linspace(all_vals.min(), all_vals.max(), 50)
+    for label, vals, colour in series:
+        ax1.hist(vals, bins=bins, alpha=0.55, color=colour, label=label)
+    ax1.axvline(model.target, color='#c0392b', linestyle='--', label='Target')
+    ax1.axvline(model.baseline, color='#555555', linestyle=':', label='Baseline')
+    ax1.set_xlabel(f'Where the system settles{unit}')
+    ax1.set_ylabel('Number of draws')
+    ax1.legend(fontsize=8)
+    ax1.grid(True, alpha=0.3)
+
+    costs = mc["cheapest_costs"]
+    if costs:
+        ax2.hist(costs, bins=30, color='#7f8fa6', alpha=0.8)
+        ax2.axvline(central_cost, color='#007cba', linewidth=2, label=f'Recommended: £{central_cost:,.0f}m')
+        if mc["robust"]:
+            ax2.axvline(mc["robust"]["total_cost"], color='#2e8b57', linewidth=2,
+                        label=f'Robust: £{mc["robust"]["total_cost"]:,.0f}m')
+        ax2.legend(fontsize=8)
+    else:
+        ax2.text(0.5, 0.5, 'Target not reachable in any draw', ha='center', va='center', transform=ax2.transAxes)
+    ax2.set_xlabel('Cheapest package if the true numbers were known (£m)')
+    ax2.set_ylabel('Number of draws')
+    ax2.grid(True, alpha=0.3)
+    fig.tight_layout()
+
+    filename = f"{uuid.uuid4().hex}_uncertainty.png"
+    fig.savefig(os.path.join(plot_dir, filename), dpi=150, bbox_inches='tight')
+    plt.close(fig)
+    return filename
