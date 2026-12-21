@@ -193,6 +193,42 @@
   </table>
 </div>
 
+{% if table.interactions %}
+<div class="outcome-targets-container">
+  <div class="outcome-targets-sources">
+    <h4>Interactions between actors</h4>
+    <p>
+      Where one actor's choice changes another's incentives (<strong>pay-off</strong>,
+      £m) or adds a joint effect on the metric (<strong>effect</strong>, {{ unit }}).
+      These make each actor's best strategy depend on what the others do.
+    </p>
+  </div>
+</div>
+<div class="payoffs-table-container">
+  <table>
+    <thead>
+      <tr>
+        <th>When</th><th>Affects</th><th>Kind</th><th>Value</th><th>Why</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for it in table.interactions %}
+      <tr>
+        <td><strong>{{ it.source }}</strong></td>
+        <td><strong>{{ it.target }}</strong></td>
+        <td>{{ 'Pay-off (£m)' if it.kind == 'payoff' else 'Joint effect (' ~ unit ~ ')' }}</td>
+        <td>
+          {{ it.value | num(signed=True) }}
+          {% if it.low != it.high %}<br /><small>{{ it.low | num(signed=True) }} to {{ it.high | num(signed=True) }}</small>{% endif %}
+        </td>
+        <td>{{ it.rationale }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endif %}
+
 {% elif results.payoffs_table_error %}
 <!-- Error block with retry -->
 <div class="payoffs-table-container error">

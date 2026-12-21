@@ -236,3 +236,86 @@ def check_uncertainty(inp: UncertainInputs, central_choice: List[int], central_i
         "free_values": free_values,
         "central_values": central_values,
     }
+
+
+# ---------------------------------------------------------------------------
+# With interactions between actors
+# ---------------------------------------------------------------------------
+# An actor's best strategy then depends on the others, so each draw is settled
+# by running the dynamics (batched over draws) rather than by taking each
+# actor's best option, and the robust package comes from the gradient optimiser
+# run over a batch of draws. Re-optimising every draw would take too long, so
+# the "cheapest package if the true numbers were known" spread is not reported.
+
+N_DRAWS_DYNAMIC = 400
+N_FIT_DYNAMIC = 150
+FIT_BUFFER = 0.03          # fit to 93% so the package clears 90% on unseen draws
+
+
+def _sample_interactions(rng, central, lo, hi, n):
+    if central is None:
+        return None
+    return _triangular(rng, lo, central, hi, (n,) + central.shape)
+
+
+def check_uncertainty_dynamic(inp: UncertainInputs, A, A_lo, A_hi, E, E_lo, E_hi,
+                              central_pi: np.ndarray, central_choice: List[int],
+                              extra_warm_starts: Optional[List[np.ndarray]] = None) -> dict:
+    """`extra_warm_starts`: e.g. the robust package from the no-interaction check."""
+    from maths.dynamics import simulate
+    from maths.dynamic_optimiser import optimise, VERIFY_EPOCHS
+
+    rng = np.random.default_rng(SEED)
+    n = N_DRAWS_DYNAMIC
+    delta, payoff = sample(inp, n, rng)
+    base = np.where(inp.valid[None], payoff, 0.0)
+    A_d = _sample_interactions(rng, A, A_lo, A_hi, n)
+    E_d = _sample_interactions(rng, E, E_lo, E_hi, n)
+
+    def run(pi, idx=slice(None)):
+        share, P = simulate(base[idx], delta[idx], inp.share0, inp.valid, inp.baseline, pi,
+                            None if A_d is None else A_d[idx], None if E_d is None else E_d[idx],
+                            epochs=VERIFY_EPOCHS)
+        return np.asarray(share), np.asarray(P)
+
+    G, K = inp.delta.shape
+    _, free_values = run(np.zeros((G, K)))
+    central_share, central_values = run(central_pi)
+    switch_rate = (central_share.argmax(axis=2) == np.asarray(central_choice)[None]).mean(axis=0)
+
+    fit, test = slice(0, N_FIT_DYNAMIC), slice(N_FIT_DYNAMIC, n)
+    robust, robust_values = None, None
+    warm = list(extra_warm_starts or []) + [central_pi * 2.0]
+    # Fit on the fitting draws, check on the unseen ones; if it falls short there,
+    # re-fit to a stricter level (at most twice).
+    for extra in (0.0, 0.03, 0.06):
+        required = min(CONFIDENCE + FIT_BUFFER + extra, 1.0)
+        pkg = optimise(base[fit], delta[fit], inp.share0, inp.valid, inp.baseline, inp.target,
+                       None if A_d is None else A_d[fit], None if E_d is None else E_d[fit],
+                       warm_starts=warm, required=required)
+        if not pkg.found:
+            break
+        share, values = run(pkg.incentive, test)
+        rate = float(_reached(inp, values).mean())
+        if rate >= CONFIDENCE:
+            spend = float(np.mean(np.sum(pkg.incentive * share, axis=(1, 2))))
+            robust = {"incentive": pkg.incentive, "total_cost": spend, "success_rate": rate,
+                      "choice": [int(np.bincount(share.argmax(axis=2)[:, g], minlength=K).argmax())
+                                 for g in range(G)]}
+            robust_values = values
+            break
+        warm = [pkg.incentive, pkg.incentive * 1.2]
+
+    return {
+        "n_draws": n,
+        "confidence": CONFIDENCE,
+        "no_incentive": {"success_rate": float(_reached(inp, free_values).mean()), **_spread(free_values)},
+        "recommended": {"success_rate": float(_reached(inp, central_values).mean()),
+                        **_spread(central_values), "switch_rate": switch_rate.tolist()},
+        "cheapest_cost": None,
+        "cheapest_costs": [],
+        "robust": robust,
+        "robust_values": robust_values,
+        "free_values": free_values,
+        "central_values": central_values,
+    }

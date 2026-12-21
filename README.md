@@ -69,6 +69,15 @@ The LLM's numbers are guesses, so `maths/uncertainty.py` re-runs the model 2,000
 - the spread of the cheapest package's cost if the true numbers were known
 - a **robust package**: the cheapest one found that reaches the target in at least 90% of draws. Incentives are fitted on half the draws and tested on the other half. It comes from a search, so it is a good package rather than a proven optimum.
 
+### 8. Interactions between actors
+
+Step 4 also asks the LLM for the most important interactions between different actors' strategies (up to 12, each with a range and a rationale):
+
+- **Pay-off interactions** (£m): one actor's choice makes another's strategy more or less attractive (shared infrastructure, referrals, competition for the same budget).
+- **Joint effects** (metric units): two strategies together move the metric by more (or less) than their separate effects.
+
+With interactions, each actor's best strategy depends on what the others do, so the exact search no longer applies. Step 6 then switches to a **gradient optimiser** (`maths/dynamic_optimiser.py`): the simulation (`maths/dynamics.py`, written with `autograd.numpy`) is differentiated end to end, and Adam tunes the incentives to minimise expected spend while reaching the target within 100 rounds and holding it once settled. It starts from the exact no-interaction answer, then drops unneeded offers and trims the package. It finds a good package, not a guaranteed cheapest one. The uncertainty check also varies interaction strengths and fits its robust package with the same optimiser across draws. Interactions can be switched off in Step 6 to compare with the exact result.
+
 ## Technical Architecture
 
 ### Backend
@@ -77,6 +86,7 @@ The LLM's numbers are guesses, so `maths/uncertainty.py` re-runs the model 2,000
 - **OpenAI GPT-4** for AI inference via LangChain
 - **Pydantic** for data validation and parsing
 - **Pandas/NumPy** for mathematical calculations
+- **autograd** for gradients through the simulation when actors interact
 - Modular API structure for different analysis steps
 
 ### Key Components

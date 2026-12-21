@@ -26,10 +26,10 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 from maths.incentives import find_incentives
-from maths.uncertainty import UncertainInputs, check_uncertainty
+from maths.uncertainty import UncertainInputs, check_uncertainty, check_uncertainty_dynamic
+from maths.dynamics import simulate
+from maths.dynamic_optimiser import optimise
 
-LEARNING_RATE = 2.0
-MIN_SHARE = 1e-6
 TARGET_TOLERANCE = 0.01   # target counts as reached within 1% of the gap
 DEFAULT_MAX_EPOCHS = 300
 
@@ -57,6 +57,18 @@ class SystemModel:
     weight: Optional[np.ndarray] = None   # G, None if not supplied
     value_lo: Optional[float] = None
     value_hi: Optional[float] = None
+    # Interactions between actors (see maths/dynamics.py); None when there are none
+    A: Optional[np.ndarray] = None
+    A_lo: Optional[np.ndarray] = None
+    A_hi: Optional[np.ndarray] = None
+    E: Optional[np.ndarray] = None
+    E_lo: Optional[np.ndarray] = None
+    E_hi: Optional[np.ndarray] = None
+    interactions: Optional[List[dict]] = None   # the validated list, for display
+
+    @property
+    def interacting(self) -> bool:
+        return (self.A is not None and np.any(self.A)) or (self.E is not None and np.any(self.E))
 
 
 @dataclass
@@ -127,6 +139,11 @@ def model_from_payload(data: dict) -> SystemModel:
     if baseline == target:
         raise ValueError("Baseline and target cannot be equal")
 
+    inter = {}
+    if data.get("include_interactions", True):
+        index = {sid: (g, k) for g in range(G) for k, sid in enumerate(ids[g])}
+        inter = parse_interactions(data.get("interactions") or [], index, (G, K))
+
     return SystemModel(
         actor_names=[a.get("sector", f"Actor {g+1}") for g, a in enumerate(actors)],
         strategy_ids=ids, descriptions=descs,
@@ -137,33 +154,63 @@ def model_from_payload(data: dict) -> SystemModel:
         delta_lo=delta_lo, delta_hi=delta_hi, cost_lo=cost_lo, cost_hi=cost_hi,
         weight=None if any(w is None for w in weights) else np.array(weights, dtype=float),
         value_lo=data.get("value_per_unit_low"), value_hi=data.get("value_per_unit_high"),
+        **inter,
     )
+
+
+def parse_interactions(items: List[dict], index: dict, shape) -> dict:
+    """
+    Turn interaction records {source, target, kind, value, low, high, rationale}
+    into A/E arrays. `source`/`target` are strategy ids. kind "payoff": the
+    target strategy's pay-off changes by value (£m) when the source actor fully
+    adopts the source strategy. kind "effect": the metric changes by an extra
+    value (metric units) when both strategies are fully adopted together.
+    Records naming unknown strategies, or two strategies of one actor, are skipped.
+    """
+    G, K = shape
+    arrays = {name: np.zeros((G, K, G, K)) for name in ("A", "A_lo", "A_hi", "E", "E_lo", "E_hi")}
+    kept, seen = [], set()
+    for it in items:
+        src, tgt, kind = index.get(it.get("source")), index.get(it.get("target")), it.get("kind")
+        if src is None or tgt is None or src[0] == tgt[0] or kind not in ("payoff", "effect"):
+            continue
+        key = (kind, src, tgt) if kind == "payoff" else (kind,) + tuple(sorted([src, tgt]))
+        if key in seen:
+            continue
+        seen.add(key)
+        v = float(it.get("value") or 0.0)
+        lo = float(it["low"]) if it.get("low") is not None else v
+        hi = float(it["high"]) if it.get("high") is not None else v
+        lo, hi = min(lo, hi, v), max(lo, hi, v)
+        p = "A" if kind == "payoff" else "E"
+        # A[g,k,h,j]: target (g,k) is affected by source (h,j)
+        cell = (tgt[0], tgt[1], src[0], src[1])
+        arrays[p][cell], arrays[p + "_lo"][cell], arrays[p + "_hi"][cell] = v, lo, hi
+        kept.append({**it, "value": v, "low": lo, "high": hi})
+    if not kept:
+        return {}
+    out = {k: (v if np.any(arrays[k[0]]) else None) for k, v in arrays.items()}
+    out["interactions"] = kept
+    return out
 
 
 def run_simulation(model: SystemModel, incentives: Optional[np.ndarray] = None,
                    max_epochs: int = DEFAULT_MAX_EPOCHS) -> SimulationResult:
-    """Replicator dynamics with fixed pay-offs (plus optional incentives, £m)."""
-    payoff = model.payoff + (incentives if incentives is not None else 0.0)
-    spread = model.payoff.max(axis=1) - model.payoff.min(axis=1)
-    spread = np.where(spread > 1e-12, spread, 1.0)[:, None]
-
+    """Run the dynamics (with any interactions) until shares settle or max_epochs.
+    t_hit is the first round from which the target stays reached."""
+    _, _, series, history = simulate(
+        model.payoff, model.delta, model.share0, model.valid, model.baseline,
+        0.0 if incentives is None else incentives, model.A, model.E,
+        epochs=max_epochs, record=True)
+    P_series = [float(p) for p in series]
     gap = abs(model.target - model.baseline)
     direction = -1 if model.target < model.baseline else 1
-    share = model.share0.copy()
-    history, P_series, t_hit = [], [], None
-
-    for t in range(max_epochs):
-        P_t = model.baseline + float(np.sum(model.delta * (share - model.share0)))
-        P_series.append(P_t)
-        history.append(share.copy())
-        if direction * (P_t - model.target) >= -TARGET_TOLERANCE * gap:
-            t_hit = t
+    reached = [direction * (p - model.target) >= -TARGET_TOLERANCE * gap for p in P_series]
+    t_hit = None
+    for t in range(len(reached) - 1, -1, -1):
+        if not reached[t]:
             break
-        avg = np.sum(share * payoff, axis=1, keepdims=True)
-        share = share * np.exp(np.clip(LEARNING_RATE * (payoff - avg) / spread, -50, 50))
-        share = np.maximum(share, MIN_SHARE) * model.valid
-        share /= share.sum(axis=1, keepdims=True)
-
+        t_hit = t
     return SimulationResult(P_series=P_series, share=np.stack(history, axis=2), t_hit=t_hit)
 
 
@@ -182,89 +229,166 @@ def _package_rows(model: SystemModel, pkg) -> List[dict]:
     return rows
 
 
+def _uncertain_inputs(model: SystemModel) -> Optional[UncertainInputs]:
+    if model.weight is None or not model.value_per_unit_gbp_m:
+        return None
+    return UncertainInputs(
+        delta=model.delta, delta_lo=model.delta_lo, delta_hi=model.delta_hi,
+        cost=model.cost, cost_lo=model.cost_lo, cost_hi=model.cost_hi,
+        weight=model.weight, value=model.value_per_unit_gbp_m,
+        value_lo=model.value_lo, value_hi=model.value_hi,
+        share0=model.share0, valid=model.valid,
+        baseline=model.baseline, target=model.target,
+    )
+
+
+def _sid(model, g, k):
+    return model.strategy_ids[g][k] if k < len(model.strategy_ids[g]) else "-"
+
+
+def _uncertainty_summary(model, mc, central_choice, central_pi, central_cost, robust_rows):
+    return {
+        "n_draws": mc["n_draws"],
+        "confidence": mc["confidence"],
+        "no_incentive": mc["no_incentive"],
+        "recommended": {k: v for k, v in mc["recommended"].items() if k != "switch_rate"},
+        "switch_rows": [
+            {"actor": model.actor_names[g], "strategy_id": _sid(model, g, k),
+             "incentive": float(central_pi[g, k]), "switch_rate": float(mc["recommended"]["switch_rate"][g])}
+            for g, k in enumerate(central_choice)
+        ],
+        "cheapest_cost": mc["cheapest_cost"],
+        "robust": None if mc["robust"] is None else {
+            "total_cost": mc["robust"]["total_cost"],
+            "success_rate": mc["robust"]["success_rate"],
+            "extra_cost": mc["robust"]["total_cost"] - central_cost,
+            "rows": robust_rows,
+        },
+    }
+
+
+def _rows(model, choice, pi):
+    """One row per actor: the strategy it settles on, its incentive, and any other offers."""
+    rows = []
+    for g, k in enumerate(choice):
+        total = pi.sum()
+        others = [f"{_sid(model, g, j)}: £{pi[g, j]:,.1f}m" for j in range(pi.shape[1])
+                  if j != k and model.valid[g, j] and pi[g, j] > max(0.01 * total, 1e-9)]
+        rows.append({
+            "actor": model.actor_names[g],
+            "strategy_id": _sid(model, g, k),
+            "description": model.descriptions[g][k] if k < len(model.descriptions[g]) else "",
+            "payoff": float(model.payoff[g, k]),
+            "incentive": float(pi[g, k]),
+            "delta": float(model.delta[g, k]),
+            "other_offers": ", ".join(others),
+        })
+    return rows
+
+
 def analyse(model: SystemModel, max_epochs: int = DEFAULT_MAX_EPOCHS) -> dict:
-    """Run the no-incentive simulation, find incentives, re-simulate, and plot."""
+    """
+    Simulate with no incentives, find the cheapest incentive package that
+    reaches the target, simulate again with it, check it under uncertainty,
+    and plot. Uses the exact search when actors are independent and the
+    gradient optimiser when they interact.
+    """
+    G, K = model.payoff.shape
     inc = find_incentives(model.payoff, model.delta, model.share0, model.baseline, model.target,
                           valid=model.valid)
+    exact_pi = np.zeros((G, K))
+    exact_pi[np.arange(G), inc.best.choice] = inc.best.incentives
 
-    G, K = model.payoff.shape
-    pi = np.zeros((G, K))
-    for g, k in enumerate(inc.best.choice):
-        pi[g, k] = inc.best.incentives[g]
+    if not model.interacting:
+        pi, choice = exact_pi, inc.best.choice
+        total_cost, feasible = inc.best.total_cost, inc.feasible
+    else:
+        # Warm starts: the exact answer ignoring interactions, and the exact answer
+        # with pay-offs adjusted for what the other actors would then be doing.
+        onehot = np.zeros((G, K))
+        onehot[np.arange(G), inc.best.choice] = 1.0
+        base_adj = model.payoff + (np.einsum('gkhj,hj->gk', model.A, onehot) if model.A is not None else 0.0)
+        inc_adj = find_incentives(base_adj, model.delta, model.share0, model.baseline, model.target,
+                                  n_alternatives=0, valid=model.valid)
+        adj_pi = np.zeros((G, K))
+        adj_pi[np.arange(G), inc_adj.best.choice] = inc_adj.best.incentives
+        pkg = optimise(model.payoff, model.delta, model.share0, model.valid, model.baseline, model.target,
+                       model.A, model.E, warm_starts=[exact_pi, adj_pi])
+        pi, total_cost, feasible = pkg.incentive, pkg.spend, pkg.found
 
     free_run = run_simulation(model, None, max_epochs)
     nudged_run = run_simulation(model, pi, max_epochs)
-    plots = generate_plots(model, free_run, nudged_run, inc)
+    free_choice = free_run.share[:, :, -1].argmax(axis=1)
+    if model.interacting:
+        choice = nudged_run.share[:, :, -1].argmax(axis=1)
+    plots = generate_plots(model, free_run, nudged_run, None if model.interacting else inc)
 
     uncertainty = None
-    if model.weight is not None and model.value_per_unit_gbp_m:
-        mc = check_uncertainty(UncertainInputs(
-            delta=model.delta, delta_lo=model.delta_lo, delta_hi=model.delta_hi,
-            cost=model.cost, cost_lo=model.cost_lo, cost_hi=model.cost_hi,
-            weight=model.weight, value=model.value_per_unit_gbp_m,
-            value_lo=model.value_lo, value_hi=model.value_hi,
-            share0=model.share0, valid=model.valid,
-            baseline=model.baseline, target=model.target,
-        ), inc.best.choice, inc.best.incentives, inc.margins)
-        plots["uncertainty"] = plot_uncertainty(model, mc, inc.best.total_cost)
-        robust = mc["robust"]
-        uncertainty = {
-            "n_draws": mc["n_draws"],
-            "confidence": mc["confidence"],
-            "no_incentive": mc["no_incentive"],
-            "recommended": {k: v for k, v in mc["recommended"].items() if k != "switch_rate"},
-            "switch_rows": [
-                {"actor": model.actor_names[g], "strategy_id": model.strategy_ids[g][k],
-                 "incentive": float(inc.best.incentives[g]), "switch_rate": float(mc["recommended"]["switch_rate"][g])}
-                for g, k in enumerate(inc.best.choice)
-            ],
-            "cheapest_cost": mc["cheapest_cost"],
-            "robust": None if robust is None else {
-                "total_cost": robust["total_cost"],
-                "success_rate": robust["success_rate"],
-                "extra_cost": robust["total_cost"] - inc.best.total_cost,
-                "rows": [
-                    {"actor": model.actor_names[g], "strategy_id": model.strategy_ids[g][k],
-                     "description": model.descriptions[g][k], "incentive": float(robust["incentives"][g]),
-                     "central_strategy_id": model.strategy_ids[g][inc.best.choice[g]],
+    inputs = _uncertain_inputs(model)
+    if inputs is not None:
+        if model.interacting:
+            # The robust package ignoring interactions is a cheap, strong warm start
+            no_int = check_uncertainty(inputs, inc.best.choice, inc.best.incentives, inc.margins)
+            warm = []
+            if no_int["robust"]:
+                w = np.zeros((G, K))
+                w[np.arange(G), no_int["robust"]["choice"]] = no_int["robust"]["incentives"]
+                warm.append(w)
+            mc = check_uncertainty_dynamic(inputs, model.A, model.A_lo, model.A_hi,
+                                           model.E, model.E_lo, model.E_hi, pi, list(choice),
+                                           extra_warm_starts=warm)
+            robust_rows = None
+            if mc["robust"]:
+                rpi = mc["robust"]["incentive"]
+                robust_rows = [
+                    {**row, "central_strategy_id": _sid(model, g, choice[g]),
+                     "central_incentive": float(pi[g, choice[g]])}
+                    for g, row in enumerate(_rows(model, mc["robust"]["choice"], rpi))
+                ]
+        else:
+            mc = check_uncertainty(inputs, inc.best.choice, inc.best.incentives, inc.margins)
+            robust_rows = None
+            if mc["robust"]:
+                rpi = np.zeros((G, K))
+                rpi[np.arange(G), mc["robust"]["choice"]] = mc["robust"]["incentives"]
+                robust_rows = [
+                    {**row, "central_strategy_id": _sid(model, g, inc.best.choice[g]),
                      "central_incentive": float(inc.best.incentives[g])}
-                    for g, k in enumerate(robust["choice"])
-                ],
-            },
-        }
+                    for g, row in enumerate(_rows(model, mc["robust"]["choice"], rpi))
+                ]
+        plots["uncertainty"] = plot_uncertainty(model, mc, total_cost)
+        uncertainty = _uncertainty_summary(model, mc, choice, pi, total_cost, robust_rows)
 
-    def summary(pkg):
-        return {
-            "total_cost": pkg.total_cost,
-            "equilibrium_value": pkg.equilibrium_value,
-            "strategies": [model.strategy_ids[g][k] if k < len(model.strategy_ids[g]) else "-"
-                           for g, k in enumerate(pkg.choice)],
-        }
+    def summary(p):
+        return {"total_cost": p.total_cost, "equilibrium_value": p.equilibrium_value,
+                "strategies": [_sid(model, g, k) for g, k in enumerate(p.choice)]}
 
     return {
         "success": True,
+        "method": "gradient" if model.interacting else "exact",
         "params": {
             "baseline": model.baseline, "target": model.target, "unit": model.unit,
             "metric_name": model.metric_name, "value_per_unit_gbp_m": model.value_per_unit_gbp_m,
             "max_epochs": max_epochs,
         },
-        "feasible": inc.feasible,
+        "interactions": model.interactions or [],
+        "feasible": feasible,
         "no_incentive": {
-            "equilibrium_value": inc.no_incentive.equilibrium_value,
+            "equilibrium_value": free_run.P_series[-1],
             "reaches_target": free_run.t_hit is not None,
             "t_hit": free_run.t_hit,
             "final_value": free_run.P_series[-1],
-            "rows": _package_rows(model, inc.no_incentive),
+            "rows": _rows(model, free_choice, np.zeros((G, K))),
         },
         "with_incentives": {
-            "total_cost": inc.best.total_cost,
-            "equilibrium_value": inc.best.equilibrium_value,
+            "total_cost": float(total_cost),
+            "equilibrium_value": nudged_run.P_series[-1],
             "reaches_target": nudged_run.t_hit is not None,
             "t_hit": nudged_run.t_hit,
             "final_value": nudged_run.P_series[-1],
-            "rows": _package_rows(model, inc.best),
+            "rows": _rows(model, choice, pi),
         },
-        "alternatives": [summary(p) for p in inc.alternatives],
+        "alternatives": [] if model.interacting else [summary(p) for p in inc.alternatives],
         "uncertainty": uncertainty,
         "plot_files": plots,
     }
@@ -311,6 +435,9 @@ def generate_plots(model: SystemModel, free_run: SimulationResult, nudged_run: S
     save(fig, 'shares')
 
     # 3. Cost of progress: cheapest incentive spend for each reachable metric value
+    #    (exact method only; not available when actors interact)
+    if inc is None:
+        return files
     fig, ax = plt.subplots(figsize=(10, 5))
     costs = [p.total_cost for p in inc.frontier]
     values = [p.equilibrium_value for p in inc.frontier]
@@ -333,7 +460,12 @@ def plot_uncertainty(model: SystemModel, mc: dict, central_cost: float) -> str:
     plot_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static", "plots")
     os.makedirs(plot_dir, exist_ok=True)
     unit = f" ({model.unit})" if model.unit else ""
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13, 4.8))
+    costs = mc["cheapest_costs"]
+    if costs or not model.interacting:
+        fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13, 4.8))
+    else:  # the cost spread is not calculated when actors interact
+        fig, ax1 = plt.subplots(figsize=(8, 4.8))
+        ax2 = None
 
     series = [("No incentives", mc["free_values"], '#888888'),
               ("Recommended package", mc["central_values"], '#007cba')]
@@ -350,8 +482,9 @@ def plot_uncertainty(model: SystemModel, mc: dict, central_cost: float) -> str:
     ax1.legend(fontsize=8)
     ax1.grid(True, alpha=0.3)
 
-    costs = mc["cheapest_costs"]
-    if costs:
+    if ax2 is None:
+        pass
+    elif costs:
         ax2.hist(costs, bins=30, color='#7f8fa6', alpha=0.8)
         ax2.axvline(central_cost, color='#007cba', linewidth=2, label=f'Recommended: £{central_cost:,.0f}m')
         if mc["robust"]:
@@ -359,10 +492,13 @@ def plot_uncertainty(model: SystemModel, mc: dict, central_cost: float) -> str:
                         label=f'Robust: £{mc["robust"]["total_cost"]:,.0f}m')
         ax2.legend(fontsize=8)
     else:
-        ax2.text(0.5, 0.5, 'Target not reachable in any draw', ha='center', va='center', transform=ax2.transAxes)
-    ax2.set_xlabel('Cheapest package if the true numbers were known (£m)')
-    ax2.set_ylabel('Number of draws')
-    ax2.grid(True, alpha=0.3)
+        msg = ('Not calculated when actors interact' if model.interacting
+               else 'Target not reachable in any draw')
+        ax2.text(0.5, 0.5, msg, ha='center', va='center', transform=ax2.transAxes)
+    if ax2 is not None:
+        ax2.set_xlabel('Cheapest package if the true numbers were known (£m)')
+        ax2.set_ylabel('Number of draws')
+        ax2.grid(True, alpha=0.3)
     fig.tight_layout()
 
     filename = f"{uuid.uuid4().hex}_uncertainty.png"

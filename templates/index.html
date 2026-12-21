@@ -125,17 +125,26 @@
         <div>
           <p class="step-description">
             Simulate how actors shift towards their highest-pay-off strategies
-            and where the metric ends up with no intervention. Then search
-            every combination of strategies for the cheapest set of incentives
-            that moves the system to the target, and simulate again to
-            confirm it.
-            <span class="time-label">2-5 seconds</span>
+            and where the metric ends up with no intervention. Then find the
+            cheapest set of incentives that moves the system to the target,
+            simulate again to confirm it, and check how robust it is to the
+            uncertainty in the estimates. When actors are independent this is
+            an exact search; when they interact it uses a gradient-based
+            optimiser through the simulated dynamics.
+            <span class="time-label">2-5 seconds, up to about a minute when actors interact</span>
           </p>
         </div>
 
         <!-- Simulation trigger or results -->
         {% if not results.simulation_results and not results.simulation_error %}
         <div class="action-section">
+          {% if results.payoffs_table and results.payoffs_table.interactions %}
+          <label style="display: block; margin-bottom: 12px">
+            <input type="checkbox" id="includeInteractions" checked />
+            Include the {{ results.payoffs_table.interactions|length }}
+            interactions between actors
+          </label>
+          {% endif %}
           <button
             type="button"
             onclick="runSimulation()"
@@ -177,7 +186,11 @@
           console.log('Fetching simulation data...')
 
           // Fetch simulation data from API
-          const dataResponse = await fetch('/get_simulation_data')
+          const toggle = document.getElementById('includeInteractions')
+          const include = !toggle || toggle.checked ? '1' : '0'
+          const dataResponse = await fetch(
+            '/get_simulation_data?include_interactions=' + include
+          )
           if (!dataResponse.ok) {
             throw new Error(
               `Failed to get simulation data: ${dataResponse.status}`

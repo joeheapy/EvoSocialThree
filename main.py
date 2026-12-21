@@ -189,6 +189,7 @@ class PayoffsContainer:
         self.value_per_unit_gbp_m = value_per_unit_gbp_m
         self.value_per_unit_low = value_per_unit_low
         self.value_per_unit_high = value_per_unit_high
+        self.interactions = []   # filled by the interactions step
         self.value_rationale = value_rationale
         self.objective = objective or {}
 
@@ -247,6 +248,14 @@ def _payoff_inference_steps():
         results['payoffs_table'].actors = infer_behavior_shares(problem, payoffs.actors, epoch=0)
     except Exception as e:
         print(f"Error during behaviour shares inference: {e}; continuing with payoffs only")
+
+    yield 'Estimating interactions between actors...', 85
+    from api.openai.infer_interactions import infer_interactions
+    try:
+        results['payoffs_table'].interactions = infer_interactions(
+            problem, results['payoffs_table'].actors, objective, payoffs.value_per_unit_gbp_m)
+    except Exception as e:
+        print(f"Error during interactions inference: {e}; continuing without interactions")
     return None
 
 
@@ -372,6 +381,8 @@ def get_simulation_data():
         "value_per_unit_gbp_m": table.value_per_unit_gbp_m,
         "value_per_unit_low": getattr(table, 'value_per_unit_low', None),
         "value_per_unit_high": getattr(table, 'value_per_unit_high', None),
+        "interactions": getattr(table, 'interactions', []),
+        "include_interactions": request.args.get('include_interactions', '1') != '0',
         "actors": [
             {"sector": a.sector, "weight": a.weight,
              "strategies": [s.model_dump() for s in a.strategies]}
