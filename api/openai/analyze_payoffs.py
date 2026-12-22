@@ -21,7 +21,7 @@ class StrategyAnalysis(BaseModel):
     actor_sector: str = Field(description="Actor sector")
     commitment_level: str = Field(description="High/Medium/Low commitment")
     strategy_description: str = Field(description="Brief description of what the strategy involves")
-    payoff_category: str = Field(description="Best Performer/Floor Strategy/Middle Ground/etc.")
+    payoff_category: str = Field(description="Best Performer/Loss-Making/Middle Ground/etc.")
     economic_attractiveness: str = Field(description="Assessment of economic viability")
     key_insights: List[str] = Field(description="List of 2-3 key analytical points")
 
@@ -41,7 +41,7 @@ The system objective being optimized is: {system_objective}
 
 **Your Task**
 Analyze the payoff patterns and select exactly 3 representative strategies that illustrate different payoff patterns:
-- Choose strategies with different payoff ranges (high, medium, floor values)
+- Choose strategies with different payoff ranges (high, middling, negative)
 - Include different actor types and commitment levels
 - Focus on what makes each strategy economically attractive/unattractive
 - Include the strategy description from the payoff data for each selected strategy
@@ -51,11 +51,14 @@ Analyze the payoff patterns and select exactly 3 representative strategies that 
 - **actor_sector**: The sector this actor belongs to
 - **commitment_level**: High/Medium/Low commitment level
 - **strategy_description**: Copy the exact description from the payoff data
-- **payoff_category**: Categorize as Best Performer/Floor Strategy/Middle Ground/etc.
+- **payoff_category**: Categorize as Best Performer/Loss-Making/Middle Ground/etc.
 - **economic_attractiveness**: Assessment of why this strategy is/isn't economically viable
 - **key_insights**: 2-3 bullet points about what makes this strategy significant
 
 **Payoff Data Analysis**
+Units: Δ is the change in the outcome metric in its own units if the actor fully adopts the strategy;
+costs and payoffs are in £ millions over the target timeframe.
+Payoff = weight × (social value per unit) × improvement − private cost.
 For each strategy, consider:
 - **Economic attractiveness**: Is the payoff high enough to motivate action?
 - **Cost-benefit ratio**: Does the social gain justify the private cost?
@@ -64,7 +67,7 @@ For each strategy, consider:
 
 **Categories for Strategy Analysis**:
 - "Best Performer" - highest payoffs, most attractive
-- "Floor Strategy" - hitting minimum payoff floor (EPSILON)
+- "Loss-Making" - negative payoff: the actor loses out by adopting it without an incentive
 - "Middle Ground" - moderate, viable payoffs
 - "Marginal Strategy" - barely viable but positive
 - "Cost-Prohibitive" - high costs relative to benefits
@@ -115,10 +118,10 @@ def format_payoffs_for_analysis(actors: List[ActorEntry]) -> str:
         actor_data = f"\n**{actor.sector} ({actor.actor_id})**"
         actor_data += f"\nActor Weight: {actor.weight:.3f}"  # Show actor weight once
         for strategy in actor.strategies:
-            payoff = getattr(strategy, 'payoff_epoch_0', 0.0)
+            payoff = strategy.payoff_epoch_0
             actor_data += f"\n  - {strategy.id} ({strategy.commitment_level}): "
-            actor_data += f"Δ={strategy.delta:.3f}, Cost={strategy.private_cost:.3f}, "
-            actor_data += f"Payoff={payoff:.6f}"  # Remove strategy.weight reference
+            actor_data += f"Δ={strategy.delta:+,.6g}, Cost=£{strategy.private_cost:,.4g}m, "
+            actor_data += f"Payoff=£{payoff:,.4g}m" if payoff is not None else "Payoff=n/a"
             actor_data += f"\n    Description: {strategy.description}"
         formatted_data.append(actor_data)
     

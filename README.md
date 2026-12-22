@@ -39,17 +39,44 @@ The system proposes three measurable outcome targets that can track progress tow
 
 ### 4. Payoff Calculation (40-50 seconds)
 
-For each actor-strategy combination, the system calculates:
+All estimates are in real units, so pay-offs and incentives read as money. The LLM estimates:
 
-- **Δ-effect**: How much the strategy changes the target metric
-- **Private cost**: Financial/political cost to the actor
-- **Weight**: How much the actor genuinely cares about the outcome
-- **Payoff**: Using the formula `weight × (-delta) - private_cost`
-- **Behavior shares**: Proportion of actor's effort allocated to each strategy
+- **Value per unit**: the social value (£m) of improving the target metric by one unit
+- **Δ-effect**: change in the metric, in its own units, if the actor fully adopts the strategy (with a low–high range)
+- **Private cost**: cost to the actor in £m over the timeframe, including monetised political cost (with a range)
+- **Weight** (0–1): how much of the social value the actor actually counts in its decisions
+- **Behaviour shares**: how the actor splits its effort across strategies today
+
+Pay-off (£m) = `weight × value_per_unit × improvement − private_cost`, where improvement is Δ signed towards the target. Negative pay-offs are allowed: they mark strategies an actor won't adopt without an incentive.
 
 ### 5. Strategic Analysis (10-15 seconds)
 
-Analyzes three representative strategies to show their economic attractiveness and likely adoption patterns.
+Analyses three representative strategies to show their economic attractiveness.
+
+### 6. Simulation and incentive search (2-5 seconds)
+
+- **Dynamics** (`simulation.py`): replicator dynamics with fixed pay-offs. The metric starts at the baseline and moves as actors shift effort (`P = baseline + Σ Δ × (share − share₀)`). Each actor converges on its highest-pay-off strategy.
+- **Incentive search** (`maths/incentives.py`): because the system settles with each actor on its best strategy, the cost of making any strategy win is known exactly (the pay-off gap to the actor's best alternative plus a small margin). Finding the cheapest combination that closes the gap is a multiple-choice knapsack problem, solved exactly with a Pareto-front dynamic programme. Next-cheapest packages are listed when the problem is small enough to enumerate.
+- **Verification**: the simulation is re-run with the recommended incentives to confirm the target is reached.
+- **Output**: where the system settles without intervention, the recommended package (incentive per actor), alternatives, and charts of the metric over time, the cost of progress, and strategy shares.
+
+### 7. Uncertainty check (included in step 6)
+
+The LLM's numbers are guesses, so `maths/uncertainty.py` re-runs the model 2,000 times. Each run draws Δ effects and costs from their low–high ranges (triangular distribution), the value per unit from its range, and actor weights with ±10% noise. Because each actor settles on its best strategy, where the system ends up in each draw is calculated exactly. It reports:
+
+- how often the target is reached with no incentives, and with the recommended package
+- how reliably each actor switches to the strategy it is paid to adopt
+- the spread of the cheapest package's cost if the true numbers were known
+- a **robust package**: the cheapest one found that reaches the target in at least 90% of draws. Incentives are fitted on half the draws and tested on the other half. It comes from a search, so it is a good package rather than a proven optimum.
+
+### 8. Interactions between actors
+
+Step 4 also asks the LLM for the most important interactions between different actors' strategies (up to 12, each with a range and a rationale):
+
+- **Pay-off interactions** (£m): one actor's choice makes another's strategy more or less attractive (shared infrastructure, referrals, competition for the same budget).
+- **Joint effects** (metric units): two strategies together move the metric by more (or less) than their separate effects.
+
+With interactions, each actor's best strategy depends on what the others do, so the exact search no longer applies. Step 6 then switches to a **gradient optimiser** (`maths/dynamic_optimiser.py`): the simulation (`maths/dynamics.py`, written with `autograd.numpy`) is differentiated end to end, and Adam tunes the incentives to minimise expected spend while reaching the target within 100 rounds and holding it once settled. It starts from the exact no-interaction answer, then drops unneeded offers and trims the package. It finds a good package, not a guaranteed cheapest one. The uncertainty check also varies interaction strengths and fits its robust package with the same optimiser across draws. Interactions can be switched off in Step 6 to compare with the exact result.
 
 ## Technical Architecture
 
@@ -59,6 +86,7 @@ Analyzes three representative strategies to show their economic attractiveness a
 - **OpenAI GPT-4** for AI inference via LangChain
 - **Pydantic** for data validation and parsing
 - **Pandas/NumPy** for mathematical calculations
+- **autograd** for gradients through the simulation when actors interact
 - Modular API structure for different analysis steps
 
 ### Key Components
