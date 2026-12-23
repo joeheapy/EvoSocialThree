@@ -83,7 +83,7 @@ With interactions, each actor's best strategy depends on what the others do, so 
 ### Backend
 
 - **Flask** web framework
-- **OpenAI GPT-4** for AI inference via LangChain
+- **Claude** (Sonnet 5.5, via the Anthropic Python SDK) for AI inference, with structured output and web search for current UK data
 - **Pydantic** for data validation and parsing
 - **Pandas/NumPy** for mathematical calculations
 - **autograd** for gradients through the simulation when actors interact
@@ -92,7 +92,8 @@ With interactions, each actor's best strategy depends on what the others do, so 
 ### Key Components
 
 - `main.py`: Flask application with routing and state management
-- `api/openai/`: AI inference modules for each analysis step
+- `api/claude.py`: shared helper that calls Claude and returns validated Pydantic objects
+- `api/llm/`: AI inference modules for each analysis step
 - `maths/`: Mathematical algorithms for payoff calculations
 - `templates/`: HTML templates with component-based structure
 - `config.py`: Configuration and default problem definitions
@@ -110,8 +111,8 @@ The application uses structured Pydantic models:
 
 ### Prerequisites
 
-- Python 3.8+
-- OpenAI API key
+- Python 3.10+
+- A Claude Console account with API credit (https://platform.claude.com)
 
 ### Installation
 
@@ -123,9 +124,18 @@ cd EvoSocial3
 # Install dependencies
 pip install -r requirements.txt
 
-# Set up environment variables
-echo "OPENAI_API_KEY=your_key_here" > .env
+# Sign in to the Claude Console (browser sign-in, no key to create)
+brew install anthropics/tap/ant
+ant auth login
 ```
+
+Or, instead of signing in, put an API key from the Console in `.env`:
+
+```bash
+echo "ANTHROPIC_API_KEY=your_key_here" > .env
+```
+
+To change the model, edit `MODEL` in `api/claude.py`.
 
 ### Running the Application
 

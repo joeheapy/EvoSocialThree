@@ -6,17 +6,15 @@ Behavior shares must sum to 1.0 for each actor and no strategy can have 0% share
 
 from __future__ import annotations
 
-import os
 from typing import List
 import json
 
-from langchain_openai import ChatOpenAI
-from langchain.prompts import ChatPromptTemplate
-from langchain.output_parsers import PydanticOutputParser
 from pydantic import BaseModel, Field
 
+from api.claude import structured_call, describe_error
+
 # Import the existing models from infer_payoffs - no need to extend them now
-from api.openai.infer_payoffs import Strategy, ActorEntry
+from api.llm.infer_payoffs import Strategy, ActorEntry
 
 class StrategyShare(BaseModel):
     strategy_id: str = Field(description="The strategy id exactly as given, e.g. 'CG-1'")
@@ -85,29 +83,7 @@ Consider that actors typically:
 - Use exactly 3 decimal places
 - Base estimates on current, verifiable UK policy and spending data
 
-{format_instructions}
 """
-
-# LangChain helpers
-def _get_llm() -> ChatOpenAI:
-    return ChatOpenAI(
-        model_name="gpt-4o",  # Using gpt-4o which has internet access
-        temperature=0.1,
-        openai_api_key=os.getenv("OPENAI_API_KEY"),
-    )
-
-def _get_parser() -> PydanticOutputParser:
-    return PydanticOutputParser(pydantic_object=BehaviorSharesResponse)
-
-def _get_behavior_shares_chain():
-    """Return an LLM chain that estimates behavior shares."""
-    llm = _get_llm()
-    parser = _get_parser()
-    prompt = ChatPromptTemplate.from_template(
-        _BEHAVIOR_SHARES_PROMPT,
-        partial_variables={"format_instructions": parser.get_format_instructions()}
-    )
-    return prompt | llm | parser
 
 # Public API
 def infer_behavior_shares(problem_description: str, actors_with_payoffs: List[ActorEntry], epoch: int = 0) -> List[ActorEntry]:
@@ -150,15 +126,13 @@ def infer_behavior_shares(problem_description: str, actors_with_payoffs: List[Ac
         for a in actors_with_payoffs
     ]
     actors_json = json.dumps(slim, indent=2)
-    chain = _get_behavior_shares_chain()
-
     try:
-        result = chain.invoke({
-            "problem_description": problem_description,
-            "actors_json": actors_json
-        })
+        result = structured_call(_BEHAVIOR_SHARES_PROMPT.format(
+            problem_description=problem_description,
+            actors_json=actors_json,
+        ), BehaviorSharesResponse, web_search=True)
     except Exception as e:
-        print(f"Error in behavior shares chain: {e}")
+        print(f"Error in behavior shares call: {describe_error(e)}")
         import traceback
         traceback.print_exc()
         return actors_with_payoffs

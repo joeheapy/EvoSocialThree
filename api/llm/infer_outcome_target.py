@@ -1,14 +1,8 @@
-# filepath: /Users/joeheapy/Documents/EvoSocialOne/api/openai/infer_outcome_target.py
-import os
-from typing import List, Dict, Union
-import openai
-from langchain_openai import ChatOpenAI
-from langchain.prompts import PromptTemplate
-from langchain.output_parsers import PydanticOutputParser
+from typing import List, Union
+import anthropic
 from pydantic import BaseModel, Field, validator, ValidationError
 from config import SOURCES_OF_UK_SOCIAL_DATA
-import json
-import re
+from api.claude import structured_call, describe_error
 
 # Define the Pydantic model for the outcome target
 class OutcomeTarget(BaseModel):
@@ -42,102 +36,17 @@ class OutcomeTargets(BaseModel):
             raise ValueError(f"Must have exactly 3 targets, got {len(targets)}")
         return targets
 
-class CustomJSONOutputParser:
-    """Custom parser that can extract JSON from markdown code blocks"""
-    
-    def __init__(self, pydantic_object):
-        self.pydantic_object = pydantic_object
-    
-    def parse(self, text: str):
-        """Parse JSON from text, handling markdown code blocks"""
-        try:
-            # First, try to extract JSON from markdown code blocks
-            json_match = re.search(r'```(?:json)?\s*(\{.*?\})\s*```', text, re.DOTALL)
-            if json_match:
-                json_str = json_match.group(1)
-            else:
-                # If no code block, look for JSON-like content
-                # Find content between first { and last }
-                start_idx = text.find('{')
-                end_idx = text.rfind('}')
-                if start_idx != -1 and end_idx != -1 and end_idx > start_idx:
-                    json_str = text[start_idx:end_idx + 1]
-                else:
-                    raise ValueError("No JSON content found in response")
-            
-            # Parse the JSON
-            parsed_json = json.loads(json_str)
-            
-            # Convert to Pydantic object
-            return self.pydantic_object(**parsed_json)
-            
-        except json.JSONDecodeError as e:
-            print(f"JSON parsing error: {e}")
-            print(f"Attempted to parse: {json_str[:200]}...")
-            raise ValueError(f"Invalid JSON format: {e}")
-        except Exception as e:
-            print(f"Parsing error: {e}")
-            print(f"Raw response: {text[:500]}...")
-            raise ValueError(f"Failed to parse response: {e}")
-    
-    def get_format_instructions(self):
-        """Return format instructions for the prompt"""
-        return """Return your response as a JSON object with the following structure:
-{
-  "targets": [
-    {
-      "metric_name": "string",
-      "from_value": number,
-      "from_unit": "string", 
-      "to_value": number,
-      "to_unit": "string",
-      "timeframe_years": integer,
-      "rationale": "string",
-      "sources": ["string1", "string2", ...]
-    }
-  ]
-}
-
-CRITICAL: 
-- Return ONLY the JSON object, no additional text
-- All numeric values must be actual numbers, not strings
-- from_value and to_value must NEVER BE THE SAME
-- Include exactly 3 targets in the array"""
-
 def infer_outcome_targets_from_problem(problem_description: str) -> OutcomeTargets | None:
     """
-    Uses LangChain and OpenAI to infer outcome targets from a problem description.
+    Uses Claude to infer outcome targets from a problem description.
     Returns an OutcomeTargets object or None if an error occurs.
     """
-    # Ensure API key is available
-    if not os.getenv("OPENAI_API_KEY"):
-        print("Error: OPENAI_API_KEY environment variable not set.")
-        return None
-
-    api_key = os.getenv("OPENAI_API_KEY")
-    print(f"API key starts with: {api_key[:5]}... and is {len(api_key)} characters long")
 
     max_attempts = 3
     for attempt in range(max_attempts):
         try:
             print(f"\n--- ATTEMPT {attempt + 1} OF {max_attempts} ---")
             
-            # Clear any proxy settings that might be interfering
-            for env_var in ['HTTP_PROXY', 'HTTPS_PROXY', 'http_proxy', 'https_proxy']:
-                if env_var in os.environ:
-                    del os.environ[env_var]
-            
-            # Use ChatOpenAI with web search enabled
-            llm = ChatOpenAI(
-                model="gpt-4o",
-                temperature=0.2,
-                openai_api_key=api_key,
-                max_retries=1
-            )
-            
-            # Use our custom parser
-            parser = CustomJSONOutputParser(pydantic_object=OutcomeTargets)
-
             prompt_template = """
             TASK: Analyse the following problem description, then draft three measurable outcome targets that a realistic national or city-level programme could aim for. Search the web for the most recent and authoritative baseline data.
 
@@ -165,35 +74,20 @@ def infer_outcome_targets_from_problem(problem_description: str) -> OutcomeTarge
 
             SEARCH PRIORITY: Focus on official UK sources: {sources_of_uk_social_data}
 
-            {format_instructions}
+            IMPORTANT: from_value and to_value must NEVER BE THE SAME.
             """
 
-            prompt = PromptTemplate(
-                template=prompt_template,
-                input_variables=["problem_description"],
-                partial_variables={
-                    "format_instructions": parser.get_format_instructions(),
-                    "sources_of_uk_social_data": SOURCES_OF_UK_SOCIAL_DATA
-                }
-            )
-            
             print(f"Problem: {problem_description}")
-            
-            # Get response from LLM
-            response = llm.invoke(prompt.format(problem_description=problem_description))
-            
-            # Extract content from response
-            if hasattr(response, 'content'):
-                response_text = response.content
-            else:
-                response_text = str(response)
-            
-            print(f"Raw response length: {len(response_text)} characters")
-            print(f"Response preview: {response_text[:200]}...")
-            
-            # Parse the response
-            outcome_targets_data = parser.parse(response_text)
-            
+
+            outcome_targets_data = structured_call(
+                prompt_template.format(
+                    problem_description=problem_description,
+                    sources_of_uk_social_data=SOURCES_OF_UK_SOCIAL_DATA,
+                ),
+                OutcomeTargets,
+                web_search=True,
+            )
+
             # Validate the result
             if not outcome_targets_data or not hasattr(outcome_targets_data, 'targets'):
                 raise ValueError("Invalid response structure - no targets found")
@@ -231,14 +125,13 @@ def infer_outcome_targets_from_problem(problem_description: str) -> OutcomeTarge
                 return None
             continue
             
-        except (openai.RateLimitError, openai.AuthenticationError, 
-                openai.APITimeoutError, openai.BadRequestError, 
-                openai.APIConnectionError) as e:
-            print(f"OpenAI API error: {type(e).__name__}: {e}")
+        except anthropic.APIError as e:
+            # Auth, billing and connection problems won't fix themselves on retry
+            print(f"Claude API error: {describe_error(e)}")
             return None
-        
+
         except Exception as e:
-            print(f"Error on attempt {attempt + 1}: {type(e).__name__}: {str(e)}")
+            print(f"Error on attempt {attempt + 1}: {describe_error(e)}")
             if attempt == max_attempts - 1:
                 print("All attempts failed")
                 import traceback

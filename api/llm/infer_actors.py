@@ -1,11 +1,7 @@
-# filepath: /Users/joeheapy/Documents/EvoSocialOne/api/openai/infer_actors.py
-import os
-from typing import List, Dict
-import openai
-from langchain_openai import ChatOpenAI
-from langchain.prompts import PromptTemplate
-from langchain.output_parsers import PydanticOutputParser
+from typing import List
 from pydantic import BaseModel, Field, validator
+
+from api.claude import structured_call, describe_error
 
 # Define a dedicated Strategy model for better validation
 class Strategy(BaseModel):
@@ -35,31 +31,10 @@ class ActorsTable(BaseModel):
 
 def infer_actors_from_problem(problem_description: str) -> ActorsTable | None:
     """
-    Uses LangChain and OpenAI to infer actors from a problem description.
+    Uses Claude to infer actors from a problem description.
     Returns an ActorsTable object or None if an error occurs.
     """
-    # Ensure API key is available
-    if not os.getenv("OPENAI_API_KEY"):
-        print("Error: OPENAI_API_KEY environment variable not set.")
-        return None
-
-    api_key = os.getenv("OPENAI_API_KEY")
-    print(f"API key starts with: {api_key[:5]}... and is {len(api_key)} characters long")
-
     try:
-        # Clear any proxy settings that might be interfering
-        for env_var in ['HTTP_PROXY', 'HTTPS_PROXY', 'http_proxy', 'https_proxy']:
-            if env_var in os.environ:
-                del os.environ[env_var]
-        
-        # Use direct initialization with only the required parameters
-        llm = ChatOpenAI(
-            model_name="gpt-3.5-turbo",
-            temperature=0,
-            openai_api_key=api_key
-        )
-        parser = PydanticOutputParser(pydantic_object=ActorsTable)
-
         prompt_template = """
         You are an expert in UK social issues, organisational structures, and Evolutionary Game Theory. Given the following problem description, identify AT LEAST 6 key UK organisations and actors that have a role in addressing this problem. Include a diverse range covering government, private sector, non-profit, and affected populations.
 
@@ -109,57 +84,28 @@ def infer_actors_from_problem(problem_description: str) -> ActorsTable | None:
 
         Include these key sectors IF relevant to the problem: Central Government, Local Authorities, Social Investors, Justice System, Charities/NGOs, Private Sector, Healthcare Providers, Affected Populations.
 
-        Please format your answer as a JSON object that strictly adheres to the following Pydantic schema: {format_instructions}
         """
-        # Create the prompt template with the parser's format instructions
-        prompt = PromptTemplate( 
-            template=prompt_template, 
-            input_variables=["problem_description"], 
-            partial_variables={"format_instructions": parser.get_format_instructions()} 
-        ) 
-        chain = prompt | llm | parser
 
-        print("\n--- CALLING LANGCHAIN/OPENAI FOR ACTOR INFERENCE ---") 
+        print("\n--- CALLING CLAUDE FOR ACTOR INFERENCE ---")
         print(f"Problem: {problem_description}")
-        
-        try:
-            # Separate try block for the API call specifically
-            actors_table_data = chain.invoke({"problem_description": problem_description})
-            
-            # Validate minimum number of actors
-            if len(actors_table_data.actors) < 6:
-                print(f"Error: Only {len(actors_table_data.actors)} actors were identified. At least 6 are required.")
-                return None
-            
-            # Validate that all actors have exactly 3 strategies
-            for actor in actors_table_data.actors:
-                if len(actor.strategies) != 3:
-                    print(f"Error: Actor {actor.sector} has {len(actor.strategies)} strategies instead of 3")
-                    return None
-            
-            print("--- LANGCHAIN/OPENAI RESPONSE (PARSED) ---") 
-            print(actors_table_data) 
-            print("------------------------------------------\n")
-            return actors_table_data
-            
-        except openai.RateLimitError as e:
-            print(f"OpenAI API rate limit exceeded: {e}")
+
+        actors_table_data = structured_call(
+            prompt_template.format(problem_description=problem_description),
+            ActorsTable,
+        )
+
+        # Validate minimum number of actors
+        if len(actors_table_data.actors) < 6:
+            print(f"Error: Only {len(actors_table_data.actors)} actors were identified. At least 6 are required.")
             return None
-        except openai.AuthenticationError as e:
-            print(f"OpenAI API authentication error - check your API key: {e}")
-            return None
-        except openai.APITimeoutError as e:
-            print(f"OpenAI API request timed out: {e}")
-            return None
-        except openai.BadRequestError as e:
-            print(f"Bad request to OpenAI API: {e}")
-            return None
-        except openai.APIConnectionError as e:
-            print(f"Failed to connect to OpenAI API: {e}")
-            return None
-            
-    except Exception as e: 
-        print(f"Error during actor inference: {type(e).__name__}: {str(e)}") 
+
+        print("--- CLAUDE RESPONSE (PARSED) ---")
+        print(actors_table_data)
+        print("--------------------------------\n")
+        return actors_table_data
+
+    except Exception as e:
+        print(f"Error during actor inference: {describe_error(e)}")
         import traceback
         traceback.print_exc()
         return None
