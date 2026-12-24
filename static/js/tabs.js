@@ -14,6 +14,21 @@
   const panelFor = (tab) => document.getElementById(tab.getAttribute('aria-controls'))
   const tabFor = (panelId) => tabs.find((t) => t.getAttribute('aria-controls') === panelId)
 
+  // Jump straight to the top of the page. 'instant' overrides the page's
+  // CSS scroll-behavior: smooth, so the new tab opens at the top at once.
+  function toTop() {
+    window.scrollTo({ top: 0, left: 0, behavior: 'instant' })
+  }
+
+  // Keep the active tab visible when the tab bar scrolls sideways on mobile,
+  // without scrolling the page vertically (scrollIntoView would).
+  function revealTab(tab) {
+    const left = tab.offsetLeft - tablist.offsetLeft
+    const right = left + tab.offsetWidth
+    if (left < tablist.scrollLeft) tablist.scrollLeft = left
+    else if (right > tablist.scrollLeft + tablist.clientWidth) tablist.scrollLeft = right - tablist.clientWidth
+  }
+
   function activate(tab, { focus = false, updateHash = true, scroll = true } = {}) {
     if (!tab) return
     tabs.forEach((t) => {
@@ -22,19 +37,14 @@
       t.tabIndex = selected ? 0 : -1
       panelFor(t).hidden = !selected
     })
-    if (focus) tab.focus()
-    // Keep the active tab visible when the tab bar scrolls sideways on mobile
-    tab.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    if (focus) tab.focus({ preventScroll: true })
+    revealTab(tab)
 
     const id = tab.getAttribute('aria-controls')
     if (updateHash && location.hash !== '#' + id) {
       history.replaceState(null, '', '#' + id)
     }
-    if (scroll) {
-      const bar = document.querySelector('.step-tabs-bar')
-      const top = bar ? bar.getBoundingClientRect().top + window.scrollY : 0
-      if (window.scrollY > top) window.scrollTo({ top, behavior: 'auto' })
-    }
+    if (scroll) toTop()
     // Let components (e.g. table column navigation) re-measure
     document.dispatchEvent(new CustomEvent('tabshown', { detail: { panel: panelFor(tab) } }))
   }
@@ -70,10 +80,16 @@
     return tab || tabFor(tablist.dataset.defaultTab) || tabs[0]
   }
 
-  window.addEventListener('hashchange', () => activate(fromHash(), { updateHash: false }))
+  window.addEventListener('hashchange', () => {
+    activate(fromHash(), { updateHash: false })
+    // The browser scrolls to the #anchor after this event; undo that
+    requestAnimationFrame(toTop)
+  })
 
   // Initial tab: from the hash if it names a panel, else the server default.
-  // Don't jump the page to the anchor; start at the top.
-  activate(fromHash(), { updateHash: false, scroll: false })
-  if (location.hash) window.scrollTo(0, 0)
+  // Always open at the top: stop the browser jumping to the #step anchor or
+  // restoring the old scroll position on reload.
+  if ('scrollRestoration' in history) history.scrollRestoration = 'manual'
+  activate(fromHash(), { updateHash: false })
+  window.addEventListener('load', toTop)
 })()
