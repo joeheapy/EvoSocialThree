@@ -1,0 +1,156 @@
+{# Shared pieces for the step tabs: locked notice, next-step link and static
+   skeleton previews of what each step generates. Skeletons are deliberately
+   static (no shimmer or animation). #}
+
+{% macro locked(step_no, step_name, message) -%}
+<div class="step-locked" role="note">
+  <svg class="step-locked-icon" viewBox="0 0 24 24" aria-hidden="true">
+    <path d="M7 10V7a5 5 0 0 1 10 0v3h1a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1h1zm2 0h6V7a3 3 0 0 0-6 0v3z" />
+  </svg>
+  <div>
+    <p class="step-locked-title">Complete Step {{ step_no }} first</p>
+    <p class="step-locked-text">{{ message }}</p>
+    <a class="step-link-button" href="#{{ step_anchor(step_no) }}" data-tab-link
+      >Go to Step {{ step_no }}: {{ step_name }}</a
+    >
+  </div>
+</div>
+{%- endmacro %}
+
+{% macro next_step(step_no, step_name) -%}
+<div class="next-step">
+  <a class="step-link-button primary" href="#{{ step_anchor(step_no) }}" data-tab-link
+    >Next: Step {{ step_no }}, {{ step_name }} →</a
+  >
+</div>
+{%- endmacro %}
+
+{% macro step_anchor(step_no) -%}
+{{ {1: 'step-1-problem', 2: 'step-2-actors-analysis', 3: 'step-3-outcome-targets',
+    4: 'step-4-payoffs', 5: 'step-5-analyse-payoffs', 6: 'step-6-simulation'}[step_no] }}
+{%- endmacro %}
+
+{# ---------- skeleton building blocks ---------- #}
+
+{% macro bars(widths) -%}
+{% for w in widths %}<span class="sk-line" style="width: {{ w }}%"></span>{% endfor %}
+{%- endmacro %}
+
+{% macro preview_caption() -%}
+<p class="skeleton-caption">Preview of what this step will generate</p>
+{%- endmacro %}
+
+{# A table whose headers are real column names and whose cells are grey bars #}
+{% macro table(headers, rows, widths) -%}
+<div class="table-card skeleton" aria-hidden="true">
+  <div class="table-scroll">
+    <table class="data-table">
+      <thead>
+        <tr>
+          {% for h in headers %}<th class="{{ h[1] }}">{{ h[0] }}</th>{% endfor %}
+        </tr>
+      </thead>
+      <tbody>
+        {% for r in range(rows) %}
+        <tr>
+          {% for h in headers %}
+          <td class="{{ h[1] }}">{{ bars(widths[loop.index0] if widths[loop.index0] is iterable else [widths[loop.index0]]) }}</td>
+          {% endfor %}
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{%- endmacro %}
+
+{# ---------- per-step skeletons ---------- #}
+
+{% macro actors() -%}
+{{ preview_caption() }}
+{{ table(
+  [('Actor (population)', 'c-actor sticky-col'), ('Index', 'c-id'), ('System role', 'c-text'), ('Strategies', 'c-text-wide')],
+  4,
+  [[70, 45], [55], [95, 90, 60], [90, 80, 95, 70, 85, 50]]
+) }}
+{%- endmacro %}
+
+{% macro targets() -%}
+{{ preview_caption() }}
+<div class="skeleton skeleton-stack" aria-hidden="true">
+  <div class="sk-panel">{{ bars([20]) }}{{ bars([85, 70]) }}</div>
+  {% for i in range(3) %}
+  <div class="sk-card">
+    <span class="sk-line sk-heading" style="width: {{ [55, 65, 48][i] }}%"></span>
+    <div class="sk-progression">
+      <div class="sk-figure"><span class="sk-line" style="width: 40%"></span><span class="sk-block"></span><span class="sk-line" style="width: 60%"></span></div>
+      <span class="sk-arrow">→</span>
+      <div class="sk-figure"><span class="sk-line" style="width: 40%"></span><span class="sk-block"></span><span class="sk-line" style="width: 60%"></span></div>
+    </div>
+    {{ bars([95, 75]) }}
+  </div>
+  {% endfor %}
+</div>
+{%- endmacro %}
+
+{% macro payoffs() -%}
+{{ preview_caption() }}
+<div class="skeleton skeleton-stack" aria-hidden="true">
+  <div class="sk-panel">{{ bars([30]) }}{{ bars([90, 65]) }}</div>
+</div>
+{{ table(
+  [('Sector actor', 'c-actor sticky-col'), ('Strategy ID', 'c-id'), ('Commitment', 'c-short'),
+   ('Δ effect', 'c-num'), ('Private cost (£m)', 'c-num'), ('Weight', 'c-num-narrow'),
+   ('Pay-off (£m)', 'c-num'), ('Behaviour share', 'c-num'), ('Short description', 'c-text')],
+  6,
+  [[70], [50], [60], [55, 70], [50, 70], [45], [55], [45], [95, 80]]
+) }}
+{%- endmacro %}
+
+{% macro analysis() -%}
+{{ preview_caption() }}
+<div class="skeleton skeleton-stack" aria-hidden="true">
+  {% for i in range(3) %}
+  <div class="sk-card">
+    <div class="sk-row-between">
+      <span class="sk-line sk-heading" style="width: 30%"></span>
+      <span class="sk-pill"></span>
+    </div>
+    <span class="sk-block sk-band"></span>
+    {{ bars([95, 85]) }}
+    <ul class="sk-bullets">
+      <li>{{ bars([80]) }}</li>
+      <li>{{ bars([70]) }}</li>
+      <li>{{ bars([60]) }}</li>
+    </ul>
+  </div>
+  {% endfor %}
+</div>
+{%- endmacro %}
+
+{% macro simulation() -%}
+{{ preview_caption() }}
+<div class="skeleton skeleton-stack" aria-hidden="true">
+  <div class="sk-stats">
+    {% for w in [50, 50, 80, 85] %}
+    <div class="sk-stat">{{ bars([w]) }}<span class="sk-line sk-heading" style="width: 45%"></span></div>
+    {% endfor %}
+  </div>
+</div>
+{{ table(
+  [('Actor', 'c-actor sticky-col'), ('Encourage', 'c-id'), ('Δ effect', 'c-num'),
+   ('Pay-off now (£m)', 'c-num'), ('Incentive (£m)', 'c-num'), ('Chooses with no incentives', 'c-short'),
+   ('Description', 'c-text')],
+  4,
+  [[70], [50], [55], [55], [50], [45], [95, 75]]
+) }}
+<div class="skeleton skeleton-stack" aria-hidden="true">
+  <div class="sk-chart">
+    <svg viewBox="0 0 400 120" preserveAspectRatio="none" aria-hidden="true">
+      <polyline points="0,30 80,40 160,55 240,62 320,66 400,68" />
+      <polyline class="sk-chart-alt" points="0,30 80,50 160,78 240,92 320,98 400,100" />
+      <line class="sk-chart-target" x1="0" y1="95" x2="400" y2="95" />
+    </svg>
+  </div>
+</div>
+{%- endmacro %}

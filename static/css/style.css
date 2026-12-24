@@ -100,9 +100,9 @@ p {
 
 /* Container styles */
 .main-container {
-  max-width: 1200px;
+  max-width: 1280px;
   margin: 0 auto;
-  padding: 20px 5%;
+  padding: 20px clamp(16px, 3vw, 40px);
 }
 
 .main-container.no-padding {
@@ -271,104 +271,6 @@ p {
   margin-top: 0;
   margin-bottom: 0;
   padding-bottom: 0;
-}
-
-/* Table styles for Actors Table */
-.actors-table-container {
-  margin: 30px 0;
-  background-color: var(--jrf-light-gray);
-  border-radius: 8px;
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.05);
-  padding: 20px;
-  overflow-x: auto; /* For responsive tables */
-}
-
-.actors-table-container table {
-  width: 100%;
-  border-collapse: collapse;
-  font-family: 'Lexend', sans-serif;
-  margin-bottom: 10px;
-  border: 1px solid var(--jrf-mid-gray);
-  font-size: 14px;
-}
-
-.actors-table-container th {
-  background-color: #f8f8f8;
-  color: var(--jrf-purple);
-  font-weight: 500;
-  padding: 15px 12px;
-  text-align: left;
-  border-bottom: 2px solid var(--jrf-mid-gray);
-}
-
-.actors-table-container td {
-  padding: 12px;
-  border-bottom: 1px solid var(--jrf-mid-gray);
-  vertical-align: top;
-  color: var(--jrf-text);
-}
-
-.actors-table-container tr:last-child td {
-  border-bottom: none;
-}
-
-.actors-table-container tr:hover {
-  background-color: rgba(160, 215, 228, 0.1); /* Light blue hover state */
-}
-
-/* Payoffs Table styles - similar to actors table */
-.payoffs-table-container {
-  margin: 30px 0;
-  background-color: var(--jrf-light-gray);
-  border-radius: 8px;
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.05);
-  padding: 20px;
-  overflow-x: auto;
-}
-
-.payoffs-table-container table {
-  width: 100%;
-  border-collapse: collapse;
-  font-family: 'Lexend', sans-serif;
-  margin-bottom: 10px;
-  border: 1px solid var(--jrf-mid-gray);
-  font-size: 14px;
-}
-
-.payoffs-table-container th {
-  background-color: #f8f8f8;
-  color: var(--jrf-purple);
-  font-weight: 500;
-  padding: 8px 8px;
-  text-align: left;
-  border-bottom: 2px solid var(--jrf-mid-gray);
-  white-space: nowrap;
-}
-
-.payoffs-table-container td {
-  padding: 6px;
-  border-bottom: 1px solid var(--jrf-mid-gray);
-  vertical-align: top;
-  color: var(--jrf-text);
-}
-
-.payoffs-table-container tr:last-child td {
-  border-bottom: none;
-}
-
-.payoffs-table-container tr:hover {
-  background-color: rgba(160, 215, 228, 0.1);
-}
-
-.payoffs-table-container.error {
-  background-color: var(--jrf-light-gray);
-  border-left: 4px solid #dc3545;
-}
-
-.payoffs-table-container.error p {
-  margin: 0;
-  color: #dc3545;
-  font-weight: 500;
 }
 
 /* Spinner styles */
@@ -824,18 +726,6 @@ p {
     gap: 10px;
   }
 
-  .actors-table-container th,
-  .actors-table-container td {
-    padding: 10px 8px;
-    font-size: 14px;
-  }
-
-  .payoffs-table-container th,
-  .payoffs-table-container td {
-    padding: 10px 8px;
-    font-size: 14px;
-  }
-
   .target-progression {
     flex-direction: column;
     gap: 15px;
@@ -1012,4 +902,648 @@ p {
   background: #f8d7da;
   border-color: #f5c6cb;
   color: #721c24;
+}
+
+
+/* =====================================================================
+   Utilities
+   ===================================================================== */
+[hidden] {
+  display: none !important;
+}
+
+.visually-hidden {
+  position: absolute !important;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.logo-sub {
+  font-family: 'Lexend', sans-serif;
+  font-size: 15px;
+  font-weight: 300;
+  color: var(--jrf-dark-gray);
+}
+
+.hero-description {
+  color: rgba(255, 255, 255, 0.85);
+  font-size: 16px;
+  max-width: 70ch;
+  margin-bottom: 24px;
+}
+
+.checkbox-label {
+  display: block;
+  margin-bottom: 12px;
+}
+
+/* =====================================================================
+   Step tabs
+   ===================================================================== */
+.step-tabs-bar {
+  position: sticky;
+  top: 0;
+  z-index: 50;
+  background: #fff;
+  border-bottom: 1px solid var(--jrf-mid-gray);
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.04);
+}
+
+.step-tabs {
+  max-width: 1280px;
+  margin: 0 auto;
+  padding: 0 5%;
+  display: flex;
+  gap: 2px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.step-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.step-tab {
+  flex: 1 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 14px 12px 11px;
+  background: none;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  font-family: 'Lexend', sans-serif;
+  font-size: 15px;
+  font-weight: 400;
+  color: var(--jrf-dark-gray);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.step-tab:hover {
+  color: var(--jrf-purple);
+  background: #f7f8f9;
+}
+
+.step-tab[aria-selected='true'] {
+  color: var(--jrf-purple);
+  border-bottom-color: var(--jrf-purple);
+  font-weight: 500;
+}
+
+.step-tab:focus-visible {
+  outline: 2px solid var(--jrf-blue);
+  outline-offset: -2px;
+}
+
+.step-tab-num {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 1.5px solid currentColor;
+  font-size: 13px;
+  font-weight: 500;
+  flex-shrink: 0;
+}
+
+.step-tab.is-done .step-tab-num {
+  background: #2f7d4f;
+  border-color: #2f7d4f;
+  color: #fff;
+}
+
+.step-tab.is-locked {
+  color: #9a9b9e;
+}
+
+.step-tab.is-locked .step-tab-num {
+  border-style: dashed;
+}
+
+.step-tab.is-locked[aria-selected='true'] {
+  color: var(--jrf-purple);
+}
+
+/* Panels */
+.step-panel {
+  padding-top: 32px;
+}
+
+.step-panel-hero {
+  padding-top: 0;
+}
+
+.step-panel .step-heading {
+  margin-bottom: 16px;
+}
+
+.step-description {
+  max-width: 80ch;
+}
+
+/* =====================================================================
+   Locked notice and step links
+   ===================================================================== */
+.step-locked {
+  display: flex;
+  gap: 16px;
+  align-items: flex-start;
+  margin: 24px 0;
+  padding: 20px;
+  background: #fff;
+  border: 1px solid var(--jrf-mid-gray);
+  border-left: 4px solid #b07d00;
+  border-radius: 8px;
+}
+
+.step-locked-icon {
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+  fill: #b07d00;
+  margin-top: 2px;
+}
+
+.step-locked-title {
+  font-weight: 500;
+  color: var(--jrf-purple);
+  margin-bottom: 4px;
+}
+
+.step-locked-text {
+  margin-bottom: 14px;
+}
+
+.step-link-button {
+  display: inline-block;
+  padding: 9px 16px;
+  border: 1.5px solid var(--jrf-blue);
+  border-radius: 6px;
+  color: var(--jrf-blue);
+  font-weight: 400;
+  text-decoration: none;
+  transition: background-color 0.2s, color 0.2s;
+}
+
+.step-link-button:hover {
+  background: var(--jrf-blue);
+  color: #fff;
+}
+
+.step-link-button.primary {
+  background: var(--jrf-blue);
+  color: #fff;
+}
+
+.step-link-button.primary:hover {
+  background: var(--jrf-purple);
+  border-color: var(--jrf-purple);
+}
+
+.next-step {
+  margin: 32px 0 8px;
+  padding-top: 20px;
+  border-top: 1px solid var(--jrf-mid-gray);
+  text-align: right;
+}
+
+/* =====================================================================
+   Tables: scroll area, minimum column widths, pinned first column
+   ===================================================================== */
+.table-card {
+  margin: 24px 0;
+  padding: 16px;
+  background: #fff;
+  border-radius: 8px;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.05);
+}
+
+.table-card.error {
+  border-left: 4px solid #dc3545;
+}
+
+.table-card.error p {
+  margin: 0;
+  color: #dc3545;
+  font-weight: 500;
+}
+
+.table-scroll {
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+  border: 1px solid var(--jrf-mid-gray);
+  border-radius: 6px;
+}
+
+.table-scroll:focus-visible {
+  outline: 2px solid var(--jrf-blue);
+  outline-offset: 2px;
+}
+
+.data-table,
+.explain-table {
+  width: 100%;
+  border-collapse: separate; /* keeps borders on the pinned column */
+  border-spacing: 0;
+  font-family: 'Lexend', sans-serif;
+  font-size: 14px;
+}
+
+.data-table th,
+.data-table td,
+.explain-table th,
+.explain-table td {
+  padding: 10px 12px;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid var(--jrf-mid-gray);
+  background: #fff;
+}
+
+.data-table th,
+.explain-table th {
+  background: #f8f8f8;
+  color: var(--jrf-purple);
+  font-weight: 500;
+  line-height: 1.3;
+  border-bottom: 2px solid var(--jrf-mid-gray);
+}
+
+.data-table th small {
+  font-weight: 300;
+  color: var(--jrf-dark-gray);
+}
+
+.data-table tbody tr:last-child td,
+.explain-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+/* rowspan cells end on the table's last row too */
+.data-table td[rowspan] {
+  border-bottom: 1px solid var(--jrf-mid-gray);
+}
+
+.data-table tbody tr:hover td {
+  background: #f3f9fb;
+}
+
+.data-table td small {
+  color: var(--jrf-dark-gray);
+  white-space: nowrap;
+}
+
+/* Minimum column widths: columns never squeeze below these; the table
+   scrolls sideways instead. Text columns wrap within their width. */
+.c-actor {
+  min-width: 9.5rem;
+}
+.c-id {
+  min-width: 5.5rem;
+  white-space: nowrap;
+}
+.c-short {
+  min-width: 7rem;
+}
+.c-num {
+  min-width: 6.25rem;
+  text-align: right !important;
+  font-variant-numeric: tabular-nums;
+}
+.c-num-narrow {
+  min-width: 4.5rem;
+  text-align: right !important;
+  font-variant-numeric: tabular-nums;
+}
+.c-text {
+  min-width: 16rem;
+}
+.c-text-wide {
+  min-width: 26rem;
+}
+
+/* Pinned first column */
+.data-table .sticky-col {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  box-shadow: inset -1px 0 0 var(--jrf-mid-gray);
+}
+
+.data-table th.sticky-col {
+  z-index: 2;
+}
+
+.table-scroll.can-scroll-left .sticky-col {
+  box-shadow: inset -1px 0 0 var(--jrf-mid-gray), 6px 0 8px -6px rgba(0, 0, 0, 0.25);
+}
+
+.strategy-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.strategy-list li + li {
+  margin-top: 8px;
+}
+
+/* Column navigation bar (shown by table-nav.js only when a table overflows) */
+.table-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+  font-size: 13px;
+  color: var(--jrf-dark-gray);
+}
+
+.table-nav-buttons {
+  display: flex;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.table-nav-btn {
+  width: 44px;
+  height: 40px;
+  border: 1px solid var(--jrf-mid-gray);
+  border-radius: 6px;
+  background: #fff;
+  color: var(--jrf-purple);
+  font-size: 22px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.table-nav-btn:hover:not(:disabled) {
+  background: #f3f9fb;
+  border-color: var(--jrf-blue);
+}
+
+.table-nav-btn:focus-visible {
+  outline: 2px solid var(--jrf-blue);
+  outline-offset: 1px;
+}
+
+.table-nav-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+/* =====================================================================
+   Static skeleton previews (no animation)
+   ===================================================================== */
+.skeleton-caption {
+  margin: 28px 0 4px;
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+  color: var(--jrf-dark-gray);
+}
+
+.skeleton {
+  pointer-events: none;
+  user-select: none;
+}
+
+.skeleton .sk-line {
+  display: block;
+  height: 10px;
+  margin: 7px 0;
+  border-radius: 5px;
+  background: #e4e6e9;
+}
+
+.skeleton .sk-heading {
+  height: 14px;
+  background: #d8dbdf;
+}
+
+.skeleton.table-card th {
+  color: #8a8c90;
+}
+
+.skeleton .c-num .sk-line,
+.skeleton .c-num-narrow .sk-line {
+  margin-left: auto;
+}
+
+.skeleton-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  margin: 16px 0;
+}
+
+.sk-card,
+.sk-panel,
+.sk-stat {
+  background: #fff;
+  border-radius: 8px;
+  border-left: 4px solid #dcdfe3;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.04);
+  padding: 20px;
+}
+
+.sk-panel {
+  background: #f8f9fa;
+}
+
+.sk-progression {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin: 14px 0;
+  padding: 14px;
+  background: #f8f9fa;
+  border-radius: 6px;
+}
+
+.sk-figure {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.skeleton .sk-figure .sk-line {
+  margin: 4px auto;
+}
+
+.sk-block {
+  display: block;
+  width: 72px;
+  height: 22px;
+  margin: 4px auto;
+  border-radius: 4px;
+  background: #d8dbdf;
+}
+
+.sk-band {
+  width: 100%;
+  height: 40px;
+  margin: 12px 0;
+  background: #e8f0f3;
+}
+
+.sk-arrow {
+  font-size: 24px;
+  color: #c8cbd0;
+}
+
+.sk-row-between {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+
+.sk-pill {
+  width: 110px;
+  height: 22px;
+  border-radius: 11px;
+  background: #e4e6e9;
+  flex-shrink: 0;
+}
+
+.sk-bullets {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0 0;
+}
+
+.sk-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 15px;
+}
+
+.sk-stat {
+  padding: 12px;
+  border-radius: 6px;
+}
+
+.sk-chart {
+  background: #fff;
+  border: 1px solid #dee2e6;
+  border-radius: 6px;
+  padding: 20px;
+}
+
+.sk-chart svg {
+  display: block;
+  width: 100%;
+  height: 160px;
+}
+
+.sk-chart polyline {
+  fill: none;
+  stroke: #d0d3d8;
+  stroke-width: 3;
+  vector-effect: non-scaling-stroke;
+}
+
+.sk-chart .sk-chart-alt {
+  stroke: #b9c3cc;
+}
+
+.sk-chart .sk-chart-target {
+  stroke: #e2b4b4;
+  stroke-width: 2;
+  stroke-dasharray: 6 5;
+  vector-effect: non-scaling-stroke;
+}
+
+/* =====================================================================
+   Small screens
+   ===================================================================== */
+@media (max-width: 640px) {
+  .main-container {
+    padding: 16px 4%;
+  }
+
+  .step-tabs {
+    padding: 0 2%;
+  }
+
+  /* Only the active tab shows its label; the others show their number */
+  .step-tab {
+    flex: 0 0 auto;
+    padding: 12px 10px 9px;
+  }
+
+  .step-tab:not([aria-selected='true']) .step-tab-label {
+    display: none;
+  }
+
+  .step-heading {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .table-card {
+    padding: 10px;
+    margin: 16px 0;
+  }
+
+  .data-table,
+  .explain-table {
+    font-size: 13px;
+  }
+
+  .data-table th,
+  .data-table td,
+  .explain-table th,
+  .explain-table td {
+    padding: 8px 10px;
+  }
+
+  /* Keep the pinned column narrow so there's room to scroll the rest */
+  .c-actor {
+    min-width: 7.5rem;
+    max-width: 9rem;
+  }
+  .c-text {
+    min-width: 15rem;
+  }
+  .c-text-wide {
+    min-width: 18rem;
+  }
+
+  .step-locked {
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .next-step {
+    text-align: left;
+  }
+
+  .step-link-button {
+    display: block;
+    text-align: center;
+  }
+
+  .logo-sub {
+    display: block;
+    font-size: 13px;
+  }
+
+  #problemInput {
+    font-size: 18px;
+    min-height: 220px;
+  }
 }

@@ -4,6 +4,12 @@
       <span class="step-label-light">Step 1</span>
       <h2 style="color: white">Describe a social problem</h2>
     </div>
+    <p class="hero-description">
+      Describe a UK social problem in 75 to 500 characters: who is affected,
+      how big the problem is and what makes it hard to solve. Every later step
+      builds on this description, so the more specific it is, the better the
+      actors, targets and pay-offs will be.
+    </p>
     <form id="problemForm" method="POST" action="/submit" class="spinner-form">
       <div class="textarea-container">
         <textarea
@@ -24,17 +30,13 @@
       <div class="form-footer">
         <div class="form-buttons">
           <button type="submit" class="analysis-button">Submit Problem</button>
-          <form
-            method="POST"
-            action="/reset"
-            class="reset-form"
-            style="display: inline"
-          >
-            <button type="submit" class="reset-button">Start Over</button>
-          </form>
+          <button type="submit" form="resetForm" class="reset-button" formnovalidate>
+            Start Over
+          </button>
         </div>
       </div>
     </form>
+    <form id="resetForm" method="POST" action="/reset" class="reset-form"></form>
   </div>
 </div>
 

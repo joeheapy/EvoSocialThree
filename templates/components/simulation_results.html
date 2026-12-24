@@ -2,6 +2,7 @@
 {% set sim = results.simulation_results %}
 {% set p = sim.params %}
 {% set unit = p.unit or '' %}
+{% set unit_short = unit if unit|length <= 16 else 'metric units' %}
 {% set free = sim.no_incentive %}
 {% set best = sim.with_incentives %}
 {% set gradient = sim.method == 'gradient' %}
@@ -80,59 +81,63 @@
       strategy.
       {% endif %}
     </p>
-    <div class="payoffs-table-container">
-      <table>
+    <div class="table-card">
+      <div class="table-scroll" tabindex="0" aria-label="Recommended incentive package">
+      <table class="data-table">
         <thead>
           <tr>
-            <th>Actor</th>
-            <th>Encourage</th>
-            <th>Δ effect<br />({{ unit }})</th>
-            <th>Pay-off now<br />(£m)</th>
-            <th>Incentive<br />(£m)</th>
-            <th>Chooses with no incentives</th>
-            {% if gradient %}<th>Other offers</th>{% endif %}
-            <th>Description</th>
+            <th class="c-actor sticky-col">Actor</th>
+            <th class="c-id">Encourage</th>
+            <th class="c-num" title="{{ unit }}">Δ effect<br /><small>({{ unit_short }})</small></th>
+            <th class="c-num">Pay-off now<br /><small>(£m)</small></th>
+            <th class="c-num">Incentive<br /><small>(£m)</small></th>
+            <th class="c-short">Chooses with no incentives</th>
+            {% if gradient %}<th class="c-short">Other offers</th>{% endif %}
+            <th class="c-text">Description</th>
           </tr>
         </thead>
         <tbody>
           {% for row in best.rows %}
           {% set free_row = free.rows[loop.index0] %}
           <tr>
-            <td>{{ row.actor }}</td>
-            <td><strong>{{ row.strategy_id }}</strong></td>
-            <td>{{ row.delta | num(signed=True) }}</td>
-            <td>{{ row.payoff | num(signed=True) }}</td>
-            <td>{% if row.incentive > 0 %}<strong>£{{ row.incentive | num }}m</strong>{% else %}£0{% endif %}</td>
-            <td>{{ free_row.strategy_id }}</td>
-            {% if gradient %}<td>{{ row.other_offers or '-' }}</td>{% endif %}
-            <td>{{ row.description }}</td>
+            <td class="c-actor sticky-col">{{ row.actor }}</td>
+            <td class="c-id"><strong>{{ row.strategy_id }}</strong></td>
+            <td class="c-num">{{ row.delta | num(signed=True) }}</td>
+            <td class="c-num">{{ row.payoff | num(signed=True) }}</td>
+            <td class="c-num">{% if row.incentive > 0 %}<strong>£{{ row.incentive | num }}m</strong>{% else %}£0{% endif %}</td>
+            <td class="c-short">{{ free_row.strategy_id }}</td>
+            {% if gradient %}<td class="c-short">{{ row.other_offers or '-' }}</td>{% endif %}
+            <td class="c-text">{{ row.description }}</td>
           </tr>
           {% endfor %}
         </tbody>
       </table>
+      </div>
     </div>
 
     {% if sim.alternatives %}
     <h4>Next-cheapest packages that also reach the target</h4>
-    <div class="payoffs-table-container">
-      <table>
+    <div class="table-card">
+      <div class="table-scroll" tabindex="0" aria-label="Next-cheapest packages">
+      <table class="data-table">
         <thead>
           <tr>
-            <th>Total incentive (£m)</th>
-            <th>Settles at ({{ unit }})</th>
-            <th>Strategies encouraged</th>
+            <th class="c-num sticky-col">Total incentive (£m)</th>
+            <th class="c-num">Settles at ({{ unit }})</th>
+            <th class="c-text">Strategies encouraged</th>
           </tr>
         </thead>
         <tbody>
           {% for alt in sim.alternatives %}
           <tr>
-            <td>£{{ alt.total_cost | num }}m</td>
-            <td>{{ alt.equilibrium_value | num }}</td>
-            <td>{{ alt.strategies | join(', ') }}</td>
+            <td class="c-num sticky-col">£{{ alt.total_cost | num }}m</td>
+            <td class="c-num">{{ alt.equilibrium_value | num }}</td>
+            <td class="c-text">{{ alt.strategies | join(', ') }}</td>
           </tr>
           {% endfor %}
         </tbody>
       </table>
+      </div>
     </div>
     {% endif %}
   </div>
@@ -193,22 +198,24 @@
       strategy. Low figures show where an incentive is too thin to be
       relied on.
     </p>
-    <div class="payoffs-table-container">
-      <table>
+    <div class="table-card">
+      <div class="table-scroll" tabindex="0" aria-label="How reliably each actor responds">
+      <table class="data-table">
         <thead>
-          <tr><th>Actor</th><th>Encourage</th><th>Incentive (£m)</th><th>Switches in</th></tr>
+          <tr><th class="c-actor sticky-col">Actor</th><th class="c-id">Encourage</th><th class="c-num">Incentive (£m)</th><th class="c-num">Switches in</th></tr>
         </thead>
         <tbody>
           {% for r in u.switch_rows %}
           <tr>
-            <td>{{ r.actor }}</td>
-            <td><strong>{{ r.strategy_id }}</strong></td>
-            <td>{% if r.incentive > 0 %}£{{ r.incentive | num }}m{% else %}£0{% endif %}</td>
-            <td>{{ '%.0f'|format(r.switch_rate * 100) }}% of draws</td>
+            <td class="c-actor sticky-col">{{ r.actor }}</td>
+            <td class="c-id"><strong>{{ r.strategy_id }}</strong></td>
+            <td class="c-num">{% if r.incentive > 0 %}£{{ r.incentive | num }}m{% else %}£0{% endif %}</td>
+            <td class="c-num">{{ '%.0f'|format(r.switch_rate * 100) }}% of draws</td>
           </tr>
           {% endfor %}
         </tbody>
       </table>
+      </div>
     </div>
 
     {% if u.robust %}
@@ -219,29 +226,31 @@
       on one set of draws and tested on a separate set. It comes from a search,
       so it is a good package rather than a proven optimum.
     </p>
-    <div class="payoffs-table-container">
-      <table>
+    <div class="table-card">
+      <div class="table-scroll" tabindex="0" aria-label="Robust package">
+      <table class="data-table">
         <thead>
           <tr>
-            <th>Actor</th><th>Encourage</th><th>Incentive (£m)</th>
-            <th>Recommended package</th>
-            {% if gradient %}<th>Other offers</th>{% endif %}
-            <th>Description</th>
+            <th class="c-actor sticky-col">Actor</th><th class="c-id">Encourage</th><th class="c-num">Incentive (£m)</th>
+            <th class="c-short">Recommended package</th>
+            {% if gradient %}<th class="c-short">Other offers</th>{% endif %}
+            <th class="c-text">Description</th>
           </tr>
         </thead>
         <tbody>
           {% for r in u.robust.rows %}
           <tr>
-            <td>{{ r.actor }}</td>
-            <td><strong>{{ r.strategy_id }}</strong></td>
-            <td>{% if r.incentive > 0 %}<strong>£{{ r.incentive | num }}m</strong>{% else %}£0{% endif %}</td>
-            <td>{{ r.central_strategy_id }}, {% if r.central_incentive > 0 %}£{{ r.central_incentive | num }}m{% else %}£0{% endif %}</td>
-            {% if gradient %}<td>{{ r.other_offers or '-' }}</td>{% endif %}
-            <td>{{ r.description }}</td>
+            <td class="c-actor sticky-col">{{ r.actor }}</td>
+            <td class="c-id"><strong>{{ r.strategy_id }}</strong></td>
+            <td class="c-num">{% if r.incentive > 0 %}<strong>£{{ r.incentive | num }}m</strong>{% else %}£0{% endif %}</td>
+            <td class="c-short">{{ r.central_strategy_id }}, {% if r.central_incentive > 0 %}£{{ r.central_incentive | num }}m{% else %}£0{% endif %}</td>
+            {% if gradient %}<td class="c-short">{{ r.other_offers or '-' }}</td>{% endif %}
+            <td class="c-text">{{ r.description }}</td>
           </tr>
           {% endfor %}
         </tbody>
       </table>
+      </div>
     </div>
     {% endif %}
 
