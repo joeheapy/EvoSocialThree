@@ -14,7 +14,7 @@ strategy loses the actor money once its own valuation of the outcome is counted.
 
 from typing import List
 
-from api.openai.infer_payoffs import ActorEntry
+from api.llm.infer_payoffs import ActorEntry
 
 
 def improvement_direction(baseline: float, target: float) -> int:

@@ -1,4 +1,3 @@
-<!-- filepath: /Users/joeheapy/Documents/EvoSocialOne/templates/components/actors_table.html -->
 {% if not results.actors_table and not results.actors_table_error %}
 <!-- Show button to trigger actors analysis -->
 <div class="analysis-trigger">
@@ -8,36 +7,42 @@
 </div>
 {% elif results.actors_table and results.actors_table.actors %}
 <!-- Show actors table -->
-<div class="actors-table-container">
-  <table>
-    <thead>
-      <tr>
-        <th>Actor (population)</th>
-        <th>Index</th>
-        <th>System Role</th>
-        <th>Strategies</th>
-      </tr>
-    </thead>
-    <tbody>
-      {% for actor_entry in results.actors_table.actors %}
-      <tr>
-        <td>{{ actor_entry.sector }}</td>
-        <td>{{ actor_entry.actor_index }}</td>
-        <td>{{ actor_entry.role_in_alleviating_child_poverty }}</td>
-        <td>
-          {% for strategy in actor_entry.strategies %}
-          <strong>{{ strategy.id }}</strong> {{ strategy.description }}
-          <em>({{ strategy.commitment_level }})</em>{% if not loop.last %};<br />{%
-          endif %} {% endfor %}
-        </td>
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
+<div class="table-card">
+  <div class="table-scroll" tabindex="0" aria-label="Actors table">
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th class="c-actor sticky-col">Actor (population)</th>
+          <th class="c-id">Index</th>
+          <th class="c-text">System role</th>
+          <th class="c-text-wide">Strategies</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for actor_entry in results.actors_table.actors %}
+        <tr>
+          <td class="c-actor sticky-col">{{ actor_entry.sector }}</td>
+          <td class="c-id">{{ actor_entry.actor_index }}</td>
+          <td class="c-text">{{ actor_entry.role_in_alleviating_child_poverty }}</td>
+          <td class="c-text-wide">
+            <ul class="strategy-list">
+              {% for strategy in actor_entry.strategies %}
+              <li>
+                <strong>{{ strategy.id }}</strong> {{ strategy.description }}
+                <em>({{ strategy.commitment_level }})</em>
+              </li>
+              {% endfor %}
+            </ul>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
 </div>
 
 {% elif results.actors_table_error %}
-<div class="actors-table-container error">
+<div class="table-card error">
   <p>Could not retrieve actor information at this time.</p>
   <!-- Retry button -->
   <div class="analysis-trigger">

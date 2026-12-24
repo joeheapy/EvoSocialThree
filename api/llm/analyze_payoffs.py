@@ -5,15 +5,12 @@ Generate strategic analysis of payoff patterns and actor behavior.
 
 from __future__ import annotations
 
-import os
-from typing import List, Dict, Any
+from typing import List
 
-from langchain_openai import ChatOpenAI
-from langchain.prompts import ChatPromptTemplate
-from langchain.output_parsers import PydanticOutputParser
 from pydantic import BaseModel, Field
 
-from api.openai.infer_payoffs import ActorEntry
+from api.claude import structured_call, describe_error
+from api.llm.infer_payoffs import ActorEntry
 
 
 class StrategyAnalysis(BaseModel):
@@ -83,31 +80,7 @@ For each strategy, consider:
 - Focus on practical implications for intervention design
 - Copy strategy descriptions exactly from the input data
 
-{format_instructions}
 """
-
-
-def _get_llm() -> ChatOpenAI:
-    return ChatOpenAI(
-        model_name="gpt-4o-mini",
-        temperature=0.3,
-        openai_api_key=os.getenv("OPENAI_API_KEY"),
-    )
-
-
-def _get_parser() -> PydanticOutputParser:
-    return PydanticOutputParser(pydantic_object=PayoffAnalysisResponse)
-
-
-def _get_analysis_chain():
-    """Return an LLM chain for payoff analysis."""
-    llm = _get_llm()
-    parser = _get_parser()
-    prompt = ChatPromptTemplate.from_template(
-        _ANALYSIS_PROMPT,
-        partial_variables={"format_instructions": parser.get_format_instructions()}
-    )
-    return prompt | llm | parser
 
 
 def format_payoffs_for_analysis(actors: List[ActorEntry]) -> str:
@@ -132,19 +105,17 @@ def analyze_payoffs(problem_description: str, actors: List[ActorEntry], system_o
     """
     Generate strategic analysis of payoff patterns.
     """
-    chain = _get_analysis_chain()
-    
     try:
         payoffs_data = format_payoffs_for_analysis(actors)
         
         print(f"Analyzing payoffs for {len(actors)} actors...")
         print(f"Sending data: {payoffs_data[:200]}...")  # Debug print
         
-        result = chain.invoke({
-            "problem_description": problem_description,
-            "system_objective": system_objective,
-            "payoffs_data": payoffs_data
-        })
+        result = structured_call(_ANALYSIS_PROMPT.format(
+            problem_description=problem_description,
+            system_objective=system_objective,
+            payoffs_data=payoffs_data,
+        ), PayoffAnalysisResponse)
         
         print(f"Generated analysis with {len(result.strategy_analyses)} strategy analyses")
         
@@ -152,7 +123,7 @@ def analyze_payoffs(problem_description: str, actors: List[ActorEntry], system_o
         return result
         
     except Exception as e:
-        print(f"Error in payoff analysis: {e}")
+        print(f"Error in payoff analysis: {describe_error(e)}")
         import traceback
         traceback.print_exc()
         # Return simple response with empty analysis on error

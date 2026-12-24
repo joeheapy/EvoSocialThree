@@ -73,6 +73,7 @@
 {% elif results.payoffs_table and results.payoffs_table.actors %}
 {% set table = results.payoffs_table %}
 {% set unit = table.objective.unit or 'units' %}
+{% set unit_short = unit if unit|length <= 16 else 'metric units' %}
 <div class="outcome-targets-container">
   <div class="outcome-targets-sources">
     <h4>Value of one unit of improvement</h4>
@@ -92,17 +93,18 @@
 
   <div class="outcome-targets-sources">
     <h4>Column Explanations</h4>
-    <table style="width: 100%; border-collapse: collapse; font-size: 14px">
+    <div class="table-scroll" tabindex="0" aria-label="Column explanations">
+    <table class="explain-table">
       <thead>
-        <tr style="background-color: #f8f8f8">
-          <th style="padding: 4px 8px; text-align: left; border-bottom: 1px solid #ddd; font-weight: 600">Column</th>
-          <th style="padding: 4px 8px; text-align: left; border-bottom: 1px solid #ddd; font-weight: 600">What it tells you</th>
+        <tr>
+          <th class="c-short">Column</th>
+          <th class="c-text">What it tells you</th>
         </tr>
       </thead>
       <tbody>
         <tr>
-          <td style="padding: 4px 8px; border-bottom: 1px solid #eee"><strong>Δ effect</strong> ({{ unit }})</td>
-          <td style="padding: 4px 8px; border-bottom: 1px solid #eee">
+          <td class="c-short"><strong>Δ effect</strong> ({{ unit }})</td>
+          <td class="c-text">
             How much the metric would change if the actor put all its effort
             into this strategy for the whole timeframe, in {{ unit }}. The
             range below is the plausible low–high estimate. Effects of
@@ -110,87 +112,90 @@
           </td>
         </tr>
         <tr>
-          <td style="padding: 4px 8px; border-bottom: 1px solid #eee"><strong>Private cost</strong> (£m)</td>
-          <td style="padding: 4px 8px; border-bottom: 1px solid #eee">
+          <td class="c-short"><strong>Private cost</strong> (£m)</td>
+          <td class="c-text">
             The cost to the actor over the timeframe, in £ millions, including
             a monetised estimate of political or reputational cost.
           </td>
         </tr>
         <tr>
-          <td style="padding: 4px 8px; border-bottom: 1px solid #eee"><strong>Weight</strong></td>
-          <td style="padding: 4px 8px; border-bottom: 1px solid #eee">
+          <td class="c-short"><strong>Weight</strong></td>
+          <td class="c-text">
             The share of the social value of improvement that this actor
             actually counts in its own decisions, from 0 (indifferent) to 1
             (counts it in full). Based on its UK track record.
           </td>
         </tr>
         <tr>
-          <td style="padding: 4px 8px; border-bottom: 1px solid #eee"><strong>Pay-off</strong> (£m)</td>
-          <td style="padding: 4px 8px; border-bottom: 1px solid #eee">
+          <td class="c-short"><strong>Pay-off</strong> (£m)</td>
+          <td class="c-text">
             How attractive the strategy is to the actor: weight × value per
             unit × improvement − private cost. Negative means the actor loses
             out by adopting it unless someone provides an incentive.
           </td>
         </tr>
         <tr>
-          <td style="padding: 4px 8px"><strong>Behaviour share</strong></td>
-          <td style="padding: 4px 8px">
+          <td class="c-short"><strong>Behaviour share</strong></td>
+          <td class="c-text">
             How the actor's effort is split across its strategies today. Each
             actor's shares sum to 1.
           </td>
         </tr>
       </tbody>
     </table>
+    </div>
   </div>
 </div>
 
-<div class="payoffs-table-container">
-  <table>
+<div class="table-card">
+  <div class="table-scroll" tabindex="0" aria-label="Pay-offs table">
+  <table class="data-table">
     <thead>
       <tr>
-        <th>Sector Actor</th>
-        <th>Strategy ID</th>
-        <th>Commitment</th>
-        <th>Δ effect<br />({{ unit }})</th>
-        <th>Private cost<br />(£m)</th>
-        <th>Weight</th>
-        <th>Pay-off<br />(£m)</th>
-        <th>Behaviour<br />share</th>
-        <th>Short<br />description</th>
+        <th class="c-actor sticky-col">Sector actor</th>
+        <th class="c-id">Strategy ID</th>
+        <th class="c-short">Commitment</th>
+        <th class="c-num" title="{{ unit }}">Δ effect<br /><small>({{ unit_short }})</small></th>
+        <th class="c-num">Private cost<br /><small>(£m)</small></th>
+        <th class="c-num-narrow">Weight</th>
+        <th class="c-num">Pay-off<br /><small>(£m)</small></th>
+        <th class="c-num">Behaviour<br />share</th>
+        <th class="c-text">Short description</th>
       </tr>
     </thead>
     <tbody>
       {% for actor in table.actors %} {% for strat in actor.strategies %}
       <tr>
         {% if loop.first %}
-        <td rowspan="{{ actor.strategies|length }}">{{ actor.sector }}</td>
+        <td class="c-actor sticky-col" rowspan="{{ actor.strategies|length }}">{{ actor.sector }}</td>
         {% endif %}
-        <td><strong>{{ strat.id }}</strong></td>
-        <td>{{ strat.commitment_level }}</td>
-        <td>
+        <td class="c-id"><strong>{{ strat.id }}</strong></td>
+        <td class="c-short">{{ strat.commitment_level }}</td>
+        <td class="c-num">
           {{ strat.delta | num(signed=True) }}
           {% if strat.delta_low is not none and strat.delta_high is not none %}
           <br /><small>{{ strat.delta_low | num(signed=True) }} to {{ strat.delta_high | num(signed=True) }}</small>
           {% endif %}
         </td>
-        <td>
+        <td class="c-num">
           {{ strat.private_cost | num }}
           {% if strat.cost_low is not none and strat.cost_high is not none %}
           <br /><small>{{ strat.cost_low | num }} to {{ strat.cost_high | num }}</small>
           {% endif %}
         </td>
-        <td>{{ '%.2f'|format(actor.weight) }}</td>
-        <td>{{ strat.payoff_epoch_0 | num(signed=True) }}</td>
-        <td>
+        <td class="c-num-narrow">{{ '%.2f'|format(actor.weight) }}</td>
+        <td class="c-num">{{ strat.payoff_epoch_0 | num(signed=True) }}</td>
+        <td class="c-num">
           {% if strat.behavior_share_epoch_0 is not none %}
           {{ '%.3f'|format(strat.behavior_share_epoch_0) }}
           {% else %}<em>n/a</em>{% endif %}
         </td>
-        <td>{{ strat.description }}</td>
+        <td class="c-text">{{ strat.description }}</td>
       </tr>
       {% endfor %} {% endfor %}
     </tbody>
   </table>
+  </div>
 </div>
 
 {% if table.interactions %}
@@ -204,34 +209,36 @@
     </p>
   </div>
 </div>
-<div class="payoffs-table-container">
-  <table>
+<div class="table-card">
+  <div class="table-scroll" tabindex="0" aria-label="Interactions table">
+  <table class="data-table">
     <thead>
       <tr>
-        <th>When</th><th>Affects</th><th>Kind</th><th>Value</th><th>Why</th>
+        <th class="c-id sticky-col">When</th><th class="c-id">Affects</th><th class="c-short">Kind</th><th class="c-num">Value</th><th class="c-text">Why</th>
       </tr>
     </thead>
     <tbody>
       {% for it in table.interactions %}
       <tr>
-        <td><strong>{{ it.source }}</strong></td>
-        <td><strong>{{ it.target }}</strong></td>
-        <td>{{ 'Pay-off (£m)' if it.kind == 'payoff' else 'Joint effect (' ~ unit ~ ')' }}</td>
-        <td>
+        <td class="c-id sticky-col"><strong>{{ it.source }}</strong></td>
+        <td class="c-id"><strong>{{ it.target }}</strong></td>
+        <td class="c-short">{{ 'Pay-off (£m)' if it.kind == 'payoff' else 'Joint effect (' ~ unit ~ ')' }}</td>
+        <td class="c-num">
           {{ it.value | num(signed=True) }}
           {% if it.low != it.high %}<br /><small>{{ it.low | num(signed=True) }} to {{ it.high | num(signed=True) }}</small>{% endif %}
         </td>
-        <td>{{ it.rationale }}</td>
+        <td class="c-text">{{ it.rationale }}</td>
       </tr>
       {% endfor %}
     </tbody>
   </table>
+  </div>
 </div>
 {% endif %}
 
 {% elif results.payoffs_table_error %}
 <!-- Error block with retry -->
-<div class="payoffs-table-container error">
+<div class="table-card error">
   <p>Could not retrieve pay-off information at this time.</p>
   <div class="analysis-trigger">
     {% set action_url = url_for('infer_payoffs') %} {% set button_text = 'Retry

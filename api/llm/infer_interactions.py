@@ -15,14 +15,11 @@ Public function:
 
 from __future__ import annotations
 
-import json
-import os
 from typing import List, Literal, Optional
 
-from langchain_openai import ChatOpenAI
-from langchain.prompts import ChatPromptTemplate
-from langchain.output_parsers import PydanticOutputParser
 from pydantic import BaseModel, Field
+
+from api.claude import structured_call, describe_error
 
 MAX_INTERACTIONS = 12
 
@@ -72,7 +69,6 @@ Two kinds:
 For each interaction give value, low and high (a plausible range) and a one-sentence rationale.
 Use strategy ids exactly as given.
 
-{format_instructions}
 """
 
 
@@ -88,12 +84,8 @@ def _format_actors(actors) -> str:
 
 def infer_interactions(problem_description: str, actors, objective: dict, value_per_unit: float) -> List[dict]:
     """Return validated interaction records (dicts); empty list on failure."""
-    parser = PydanticOutputParser(pydantic_object=InteractionsResponse)
-    prompt = ChatPromptTemplate.from_template(
-        _PROMPT, partial_variables={"format_instructions": parser.get_format_instructions()})
-    llm = ChatOpenAI(model_name="gpt-4o", temperature=0.1, openai_api_key=os.getenv("OPENAI_API_KEY"))
     try:
-        result = (prompt | llm | parser).invoke({
+        result = structured_call(_PROMPT.format(**{
             "problem_description": problem_description,
             "metric_name": objective.get("metric_name", "the outcome metric"),
             "unit": objective.get("unit") or "units",
@@ -103,9 +95,9 @@ def infer_interactions(problem_description: str, actors, objective: dict, value_
             "value_per_unit": f"{value_per_unit:g}",
             "actors_block": _format_actors(actors),
             "max_interactions": MAX_INTERACTIONS,
-        })
+        }), InteractionsResponse)
     except Exception as e:
-        print(f"Error in interactions chain: {e}")
+        print(f"Error in interactions call: {describe_error(e)}")
         return []
     return validate_interactions([i.model_dump() for i in result.interactions], actors)
 

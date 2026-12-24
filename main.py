@@ -4,8 +4,8 @@ import os
 from dotenv import load_dotenv
 import html
 from config import DEFAULT_PROBLEM_TEXT
-from api.openai.infer_actors import infer_actors_from_problem
-from api.openai.infer_outcome_target import infer_outcome_targets_from_problem
+from api.llm.infer_actors import infer_actors_from_problem
+from api.llm.infer_outcome_target import infer_outcome_targets_from_problem
 import json
 from routes_simulation import sim_bp
 
@@ -229,7 +229,7 @@ def _payoff_inference_steps():
     problem = results.get('problem', '')
 
     yield 'Estimating effects, costs and weights in real units...', 25
-    from api.openai.infer_payoffs import infer_payoffs
+    from api.llm.infer_payoffs import infer_payoffs
     payoffs = infer_payoffs(problem, actors_json, objective)
     if not payoffs:
         results['payoffs_table_error'] = True
@@ -243,14 +243,14 @@ def _payoff_inference_steps():
     results['simulation_error'] = False
 
     yield 'Estimating current behaviour shares...', 70
-    from api.openai.infer_behavior_shares import infer_behavior_shares
+    from api.llm.infer_behavior_shares import infer_behavior_shares
     try:
         results['payoffs_table'].actors = infer_behavior_shares(problem, payoffs.actors, epoch=0)
     except Exception as e:
         print(f"Error during behaviour shares inference: {e}; continuing with payoffs only")
 
     yield 'Estimating interactions between actors...', 85
-    from api.openai.infer_interactions import infer_interactions
+    from api.llm.infer_interactions import infer_interactions
     try:
         results['payoffs_table'].interactions = infer_interactions(
             problem, results['payoffs_table'].actors, objective, payoffs.value_per_unit_gbp_m)
@@ -324,7 +324,7 @@ def analyze_payoffs():
             print(f"\n--- ANALYZING PAYOFF PATTERNS ---")
             print(f"DEBUG: Number of actors: {len(results['payoffs_table'].actors)}")
             
-            from api.openai.analyze_payoffs import analyze_payoffs as analyze_payoffs_fn
+            from api.llm.analyze_payoffs import analyze_payoffs as analyze_payoffs_fn
             
             # Get the selected system objective
             selected_objective = "reducing child poverty"  # Default

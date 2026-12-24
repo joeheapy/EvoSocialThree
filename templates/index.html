@@ -13,157 +13,227 @@
     />
     <script src="{{ url_for('static', filename='js/spinner.js') }}"></script>
     <script src="{{ url_for('static', filename='js/target-cards.js') }}"></script>
+    <script defer src="{{ url_for('static', filename='js/tabs.js') }}"></script>
+    <script defer src="{{ url_for('static', filename='js/table-nav.js') }}"></script>
     <title>EvoSocialOne</title>
   </head>
   <body>
-    <!-- Include spinner component at the top -->
+    {% import 'components/step_parts.html' as parts %}
     {% include 'components/spinner.html' %}
 
-    <div class="top-bar"></div>
+    {# ---- Step state: done / locked, used by the tabs and panels ---- #}
+    {% set done = {
+      1: results.problem_submitted,
+      2: results.actors_table is not none and not not results.actors_table,
+      3: results.system_objective_selected,
+      4: results.payoffs_table is not none and not not results.payoffs_table,
+      5: results.payoffs_analysis is not none and not not results.payoffs_analysis,
+      6: results.simulation_results is not none and not not results.simulation_results,
+    } %}
+    {% set ns = namespace(current=6) %}
+    {% for i in [6, 5, 4, 3, 2, 1] %}{% if not done[i] %}{% set ns.current = i %}{% endif %}{% endfor %}
+    {% set steps = [
+      (1, 'Problem', 'Describe the problem'),
+      (2, 'Actors', 'Actors'),
+      (3, 'Outcomes', 'Outcome targets'),
+      (4, 'Pay-offs', 'Pay-offs'),
+      (5, 'Analysis', 'Strategy analysis'),
+      (6, 'Simulation', 'Simulation'),
+    ] %}
+
     <header class="header">
       <div class="header-content">
         <a href="#" class="logo"
-          ><strong>EvoSocialOne</strong> (Computation policymaking simulator)</a
+          ><strong>EvoSocialOne</strong>
+          <span class="logo-sub">(Computational policymaking simulator)</span></a
         >
       </div>
     </header>
 
-    <div class="hero-background">
-      <div class="main-container no-padding">
-        {% include 'components/input_form.html' %}
+    <nav class="step-tabs-bar" aria-label="Steps">
+      <div class="step-tabs" role="tablist" data-default-tab="{{ parts.step_anchor(ns.current) }}">
+        {% for no, short, long in steps %}
+        {% set locked = no > 1 and not done[no - 1] %}
+        {% set state = 'done' if done[no] else ('locked' if locked else 'ready') %}
+        <button
+          type="button"
+          role="tab"
+          class="step-tab is-{{ state }}"
+          id="tab-{{ no }}"
+          aria-controls="{{ parts.step_anchor(no) }}"
+          aria-selected="{{ 'true' if no == ns.current else 'false' }}"
+          tabindex="{{ '0' if no == ns.current else '-1' }}"
+        >
+          <span class="step-tab-num" aria-hidden="true">{% if state == 'done' %}✓{% else %}{{ no }}{% endif %}</span>
+          <span class="step-tab-label">{{ short }}</span>
+          <span class="visually-hidden">
+            , step {{ no }}, {{ 'completed' if state == 'done' else ('locked until step ' ~ (no - 1) ~ ' is complete' if state == 'locked' else 'ready') }}
+          </span>
+        </button>
+        {% endfor %}
       </div>
-    </div>
+    </nav>
+
+    {# ================= Step 1 ================= #}
+    <section id="step-1-problem" class="step-panel step-panel-hero" role="tabpanel"
+      aria-labelledby="tab-1" {% if ns.current != 1 %}hidden{% endif %}>
+      <div class="hero-background">
+        <div class="main-container no-padding">
+          {% include 'components/input_form.html' %}
+        </div>
+      </div>
+      {% if done[1] %}
+      <div class="main-container">{{ parts.next_step(2, 'Actors') }}</div>
+      {% endif %}
+    </section>
 
     <main class="main-container">
-      <!-- Step 2: Actors Analysis - Show if problem has been submitted -->
-      {% if results.problem_submitted %}
-      <section id="step-2-actors-analysis" class="content-section">
+      {# ================= Step 2 ================= #}
+      <section id="step-2-actors-analysis" class="step-panel" role="tabpanel"
+        aria-labelledby="tab-2" {% if ns.current != 2 %}hidden{% endif %}>
         <div class="step-heading">
           <span class="step-label-dark">Step 2</span>
           <h2>Infer actors in the ecosystem</h2>
         </div>
-        <div>
-          <p class="step-description">
-            Identify the major sectors and actors involved in the problem. This
-            analysis will help us understand who can contribute to solving the
-            problem and how their actions impact the system.
-            <span class="time-label">10-15 seconds</span>
-          </p>
-        </div>
+        <p class="step-description">
+          Identify the major sectors and actors involved in the problem. This
+          analysis will help us understand who can contribute to solving the
+          problem and how their actions impact the system. Each actor gets three
+          strategies, from high to low commitment.
+          <span class="time-label">About 20 seconds</span>
+        </p>
 
+        {% if not done[1] %}
+        {{ parts.locked(1, 'Describe the problem', 'Describe a social problem and press Submit Problem. The actors are inferred from that description.') }}
+        {{ parts.actors() }}
+        {% else %}
         {% include 'components/actors_table.html' %}
+        {% if not done[2] and not results.actors_table_error %}{{ parts.actors() }}{% endif %}
+        {% if done[2] %}{{ parts.next_step(3, 'Outcome targets') }}{% endif %}
+        {% endif %}
       </section>
-      {% endif %}
 
-      <!-- Step 3: Outcome Targets - Only show if actors analysis is complete -->
-      {% if results.actors_table %}
-      <section id="step-3-outcome-targets" class="content-section">
+      {# ================= Step 3 ================= #}
+      <section id="step-3-outcome-targets" class="step-panel" role="tabpanel"
+        aria-labelledby="tab-3" {% if ns.current != 3 %}hidden{% endif %}>
         <div class="step-heading">
           <span class="step-label-dark">Step 3</span>
-          <h2>Propose measureable system outcomes</h2>
+          <h2>Propose measurable system outcomes</h2>
         </div>
-        <div>
-          <p class="step-description">
-            Propose desirable measurable outcome targets that can be used to
-            track progress towards solving the problem. These targets will be
-            used to evaluate the effectiveness of strategies and interventions.
-            <strong>Choose one</strong> of the three targets suggest to drive
-            the simluation. <span class="time-label">8-10 seconds</span>
-          </p>
-        </div>
-        {% include 'components/outcome_targets.html' %}
-      </section>
-      {% endif %}
+        <p class="step-description">
+          Propose measurable outcome targets that can be used to track progress
+          towards solving the problem, using current UK data found by web search.
+          These targets will be used to evaluate the effectiveness of strategies
+          and interventions. <strong>Choose one</strong> of the three targets to
+          drive the simulation.
+          <span class="time-label">About 20 seconds</span>
+        </p>
 
-      <!-- Step 4: Payoffs - Only show if system objective is selected -->
-      {% if results.system_objective_selected %}
-      <section id="step-4-payoffs" class="content-section">
+        {% if not done[2] %}
+        {{ parts.locked(2, 'Actors', 'Infer the actors in Step 2. Outcome targets are proposed once the actors are known.') }}
+        {{ parts.targets() }}
+        {% else %}
+        {% include 'components/outcome_targets.html' %}
+        {% if not results.outcome_targets and not results.outcome_targets_error %}{{ parts.targets() }}{% endif %}
+        {% if done[3] %}{{ parts.next_step(4, 'Pay-offs') }}{% endif %}
+        {% endif %}
+      </section>
+
+      {# ================= Step 4 ================= #}
+      <section id="step-4-payoffs" class="step-panel" role="tabpanel"
+        aria-labelledby="tab-4" {% if ns.current != 4 %}hidden{% endif %}>
         <div class="step-heading">
           <span class="step-label-dark">Step 4</span>
           <h2>Calculate payoffs and estimate the share of behaviours</h2>
         </div>
-        <div>
-          <p class="step-description">
-            Calculate the payoffs for each strategy, considering both the impact
-            on the target metric and the private costs to each actor. The size
-            of each payoff is an indicator of how likley an actor is to adopt
-            each strategy. Payoffs drive the evolutionary dynamics of the
-            system. Then, estimate the share of behaviours for each strategy
-            based on the calculated payoffs.
-            <span class="time-label">40-50 seconds</span>
-          </p>
-        </div>
-        {% include 'components/payoffs_table.html' %}
+        <p class="step-description">
+          Calculate the payoffs for each strategy, considering both the impact
+          on the target metric and the private costs to each actor. The size of
+          each payoff is an indicator of how likely an actor is to adopt each
+          strategy. Payoffs drive the evolutionary dynamics of the system. Then,
+          estimate the share of behaviours for each strategy, and the most
+          important interactions between actors.
+          <span class="time-label">About a minute</span>
+        </p>
 
-        <!-- Pay-offs analysis - Only show if payoffs table has data -->
-        {% if results.payoffs_table %}
-        <div id="step-5-analyse-payoffs" class="content-section">
-          <div class="step-heading">
-            <span class="step-label-dark">Step 5</span>
-            <h2>Quickly analyse three example strategies from the table</h2>
-          </div>
-          <div>
-            <p class="step-description">
-              Pick three example strategies from the range and provide a quick
-              analysis to indicate their economic attractiveness.
-              <span class="time-label">10-15 seconds</span>
-            </p>
-          </div>
-          {% include 'components/payoffs_analysis.html' %}
-        </div>
+        {% if not done[3] %}
+        {% if results.outcome_targets %}
+        {{ parts.locked(3, 'Outcome targets', 'Pick one of the three targets in Step 3 and press Select System Objective. Pay-offs are measured against that target.') }}
+        {% else %}
+        {{ parts.locked(3, 'Outcome targets', 'Propose outcome targets in Step 3 and select one. Pay-offs are measured against that target.') }}
+        {% endif %}
+        {{ parts.payoffs() }}
+        {% else %}
+        {% include 'components/payoffs_table.html' %}
+        {% if not done[4] and not results.payoffs_table_error %}{{ parts.payoffs() }}{% endif %}
+        {% if done[4] %}{{ parts.next_step(5, 'Strategy analysis') }}{% endif %}
         {% endif %}
       </section>
-      {% endif %}
 
-      <!-- Step 6: Simulation - Only show if payoffs analysis is complete -->
-      {% if results.payoffs_analysis %}
-      <section id="step-6-simulation" class="content-section">
+      {# ================= Step 5 ================= #}
+      <section id="step-5-analyse-payoffs" class="step-panel" role="tabpanel"
+        aria-labelledby="tab-5" {% if ns.current != 5 %}hidden{% endif %}>
+        <div class="step-heading">
+          <span class="step-label-dark">Step 5</span>
+          <h2>Quickly analyse three example strategies</h2>
+        </div>
+        <p class="step-description">
+          Pick three example strategies from the pay-off table, with high,
+          middling and negative pay-offs, and give a quick analysis of their
+          economic attractiveness and what it means for intervention design.
+          <span class="time-label">About 10 seconds</span>
+        </p>
+
+        {% if not done[4] %}
+        {{ parts.locked(4, 'Pay-offs', 'Calculate the pay-offs in Step 4. The analysis picks its examples from that table.') }}
+        {{ parts.analysis() }}
+        {% else %}
+        {% include 'components/payoffs_analysis.html' %}
+        {% if not done[5] and not results.payoffs_analysis_error %}{{ parts.analysis() }}{% endif %}
+        {% if done[5] %}{{ parts.next_step(6, 'Simulation') }}{% endif %}
+        {% endif %}
+      </section>
+
+      {# ================= Step 6 ================= #}
+      <section id="step-6-simulation" class="step-panel" role="tabpanel"
+        aria-labelledby="tab-6" {% if ns.current != 6 %}hidden{% endif %}>
         <div class="step-heading">
           <span class="step-label-dark">Step 6</span>
           <h2>Simulate the system and find the incentives</h2>
         </div>
-        <div>
-          <p class="step-description">
-            Simulate how actors shift towards their highest-pay-off strategies
-            and where the metric ends up with no intervention. Then find the
-            cheapest set of incentives that moves the system to the target,
-            simulate again to confirm it, and check how robust it is to the
-            uncertainty in the estimates. When actors are independent this is
-            an exact search; when they interact it uses a gradient-based
-            optimiser through the simulated dynamics.
-            <span class="time-label">2-5 seconds, up to about a minute when actors interact</span>
-          </p>
-        </div>
+        <p class="step-description">
+          Simulate how actors shift towards their highest-pay-off strategies and
+          where the metric ends up with no intervention. Then find the cheapest
+          set of incentives that moves the system to the target, simulate again
+          to confirm it, and check how robust it is to the uncertainty in the
+          estimates. When actors are independent this is an exact search; when
+          they interact it uses a gradient-based optimiser through the simulated
+          dynamics.
+          <span class="time-label">2–5 seconds, up to about a minute when actors interact</span>
+        </p>
 
-        <!-- Simulation trigger or results -->
-        {% if not results.simulation_results and not results.simulation_error %}
-        <div class="action-section">
+        {% if not done[5] %}
+        {{ parts.locked(5, 'Strategy analysis', 'Analyse the example strategies in Step 5. The simulation then runs on the pay-offs from Step 4.') }}
+        {{ parts.simulation() }}
+        {% elif not results.simulation_results and not results.simulation_error %}
+        <div class="analysis-trigger">
           {% if results.payoffs_table and results.payoffs_table.interactions %}
-          <label style="display: block; margin-bottom: 12px">
+          <label class="checkbox-label">
             <input type="checkbox" id="includeInteractions" checked />
             Include the {{ results.payoffs_table.interactions|length }}
             interactions between actors
           </label>
           {% endif %}
-          <button
-            type="button"
-            onclick="runSimulation()"
-            class="analysis-button"
-            id="simulationBtn"
-          >
+          <button type="button" onclick="runSimulation()" class="analysis-button" id="simulationBtn">
             Simulate and Find Incentives
           </button>
-          <div
-            id="simulationStatus"
-            class="status-message"
-            style="display: none; margin-top: 15px"
-          ></div>
+          <div id="simulationStatus" class="status-message" style="display: none; margin-top: 15px"></div>
         </div>
+        {{ parts.simulation() }}
         {% else %}
-        <!-- Show simulation results -->
-        {% include 'components/simulation_results.html' %} {% endif %}
+        {% include 'components/simulation_results.html' %}
+        {% endif %}
       </section>
-      {% endif %}
     </main>
 
     <!-- Updated JavaScript for inline simulation results -->

@@ -10,13 +10,11 @@ Public function:
 
 from __future__ import annotations
 
-import os
 from typing import List, Optional
 
-from langchain_openai import ChatOpenAI
-from langchain.prompts import ChatPromptTemplate
-from langchain.output_parsers import PydanticOutputParser
 from pydantic import BaseModel, Field
+
+from api.claude import structured_call, describe_error
 
 # Data models
 #
@@ -136,29 +134,7 @@ the actors' cheapest options do not reach the target.
   commitment_level) exactly as given; add weight at actor level and the numeric fields to each strategy.
 - Do not add payoff_epoch_0 or behavior_share_epoch_0; they are calculated later.
 
-{format_instructions}
 """
-
-# LangChain helpers
-def _get_llm() -> ChatOpenAI:
-    return ChatOpenAI(
-        model_name="gpt-4o",
-        temperature=0.1,
-        openai_api_key=os.getenv("OPENAI_API_KEY"),
-    )
-
-def _get_parser() -> PydanticOutputParser:
-    return PydanticOutputParser(pydantic_object=PayoffsResponse)
-
-def _get_payoff_chain():
-    """Return an LLM chain that maps actors → payoffs."""
-    llm = _get_llm()
-    parser = _get_parser()
-    prompt = ChatPromptTemplate.from_template(
-        _PAYOFF_PROMPT,
-        partial_variables={"format_instructions": parser.get_format_instructions()}
-    )
-    return prompt | llm | parser
 
 # Public API
 def infer_payoffs(problem_description: str, actors_json: str, objective: dict) -> Optional[PayoffsResponse]:
@@ -185,10 +161,8 @@ def infer_payoffs(problem_description: str, actors_json: str, objective: dict) -
     baseline = float(objective["baseline"])
     target = float(objective["target"])
     direction = improvement_direction(baseline, target)
-    chain = _get_payoff_chain()
-
     try:
-        result = chain.invoke({
+        result = structured_call(_PAYOFF_PROMPT.format(**{
             "problem_description": problem_description,
             "metric_name": objective.get("metric_name", "the outcome metric"),
             "unit": objective.get("unit") or "units",
@@ -198,9 +172,9 @@ def infer_payoffs(problem_description: str, actors_json: str, objective: dict) -
             "gap": f"{abs(target - baseline):g}",
             "timeframe_years": objective.get("timeframe_years", 5),
             "actors_block": actors_json,
-        })
+        }), PayoffsResponse, web_search=True)
     except Exception as e:
-        print(f"Error in payoffs chain: {e}")
+        print(f"Error in payoffs call: {describe_error(e)}")
         import traceback
         traceback.print_exc()
         return None
