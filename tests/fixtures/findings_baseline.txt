@@ -1,0 +1,27 @@
+
+• Near-ties do not settle within the 300 simulated rounds
+  39/300 problems had an actor still split after 300 rounds
+
+• Cost of the fixed 10% safety margin
+  adds 11% to the package cost (median), 18% at the 90th percentile, across 202 problems
+
+• Starting behaviour shares do not change where actors end up
+  194/200 problems end on the same strategies after re-drawing every share; the cheapest cost still moved by 22% (median)
+
+• The metric has no bounds
+  a 5% rate with three strong strategies settles at -4.27%
+
+• The cheapest (headline) package is a knife-edge
+  it reaches the target in 10% of uncertainty draws (19 problems)
+
+• Robust package under systematic (correlated) estimation error
+  claimed 92% with independent errors; 74% (worst 69%) if every estimate errs in the same direction (11 problems)
+
+• Gradient optimiser (actors interact) vs the cheapest equilibrium found by enumeration
+  25 problems: no package found in 1; when found, cost 0.99× the benchmark (median), 1.42× worst, >10% dearer in 17%; 2.1s per run
+
+• The saved real run: Share of prisoners held in overcrowded accommodation (England and Wales)
+  41% of today's effort is on each actor's best strategy, so with no incentives the metric drifts 25 → 34.6
+  package £6,231m (gradient, 18s), reaches target True; succeeds in 13% of draws; robust package: none found
+
+Done in 75s

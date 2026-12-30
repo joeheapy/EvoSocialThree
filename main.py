@@ -8,6 +8,8 @@ from api.llm.infer_actors import infer_actors_from_problem
 from api.llm.infer_outcome_target import infer_outcome_targets_from_problem
 import json
 from routes_simulation import sim_bp
+from runs import PayoffsContainer, selected_objective, simulation_payload, dump_run, load_run
+from datetime import datetime
 
 # Load environment variables from .env file
 load_dotenv()
@@ -65,13 +67,16 @@ results = {
     'payoffs_table_error': False,
     'payoffs_analysis': None,
     'payoffs_analysis_error': False,
-    'simulation_results': None,  # NEW: Store simulation results
-    'simulation_error': False    # NEW: Store simulation error state
+    'simulation_results': None,
+    'simulation_error': False,
+    'load_error': None,
 }
 
 @app.route('/', methods=['GET'])
 def hello_world():
-    return render_template('index.html', results=results, DEFAULT_PROBLEM_TEXT=DEFAULT_PROBLEM_TEXT)
+    page = render_template('index.html', results=results, DEFAULT_PROBLEM_TEXT=DEFAULT_PROBLEM_TEXT)
+    results['load_error'] = None   # a load error is shown once
+    return page
 
 @app.route('/submit', methods=['POST'])
 def submit_problem():
@@ -121,8 +126,9 @@ def reset_app():
     results['payoffs_table_error'] = False
     results['payoffs_analysis'] = None
     results['payoffs_analysis_error'] = False
-    results['simulation_results'] = None  # NEW
-    results['simulation_error'] = False   # NEW
+    results['simulation_results'] = None
+    results['simulation_error'] = False
+    results['load_error'] = None
     
     print("Application reset to initial state")
     print("--------------------------------\n")
@@ -181,36 +187,9 @@ def select_objective():
         return redirect(url_for('hello_world') + '#step-4-payoffs')
 
 
-class PayoffsContainer:
-    """Payoff results for the templates: actors plus problem-level values."""
-    def __init__(self, actors, value_per_unit_gbp_m=None, value_rationale="", objective=None,
-                 value_per_unit_low=None, value_per_unit_high=None):
-        self.actors = actors
-        self.value_per_unit_gbp_m = value_per_unit_gbp_m
-        self.value_per_unit_low = value_per_unit_low
-        self.value_per_unit_high = value_per_unit_high
-        self.interactions = []   # filled by the interactions step
-        self.value_rationale = value_rationale
-        self.objective = objective or {}
-
-
 def _selected_objective():
     """The selected outcome target as a dict, or None if none is selected."""
-    idx = results.get('selected_objective_index')
-    targets = results.get('outcome_targets')
-    if idx is None or not targets:
-        return None
-    try:
-        t = targets.targets[idx]
-    except (IndexError, AttributeError):
-        return None
-    return {
-        'metric_name': t.metric_name,
-        'unit': t.from_unit,
-        'baseline': float(t.from_value),
-        'target': float(t.to_value),
-        'timeframe_years': t.timeframe_years,
-    }
+    return selected_objective(results)
 
 
 def _payoff_inference_steps():
@@ -369,26 +348,40 @@ def get_simulation_data():
     table = results.get('payoffs_table')
     if not table or not table.actors:
         return jsonify({"error": "No payoffs data available"}), 404
-    objective = _selected_objective() or table.objective
-    if not objective:
+    payload = simulation_payload(results, request.args.get('include_interactions', '1') != '0')
+    if payload is None:
         return jsonify({"error": "No outcome target selected"}), 404
-    return jsonify({
-        "success": True,
-        "baseline": objective['baseline'],
-        "target": objective['target'],
-        "unit": objective.get('unit', ''),
-        "metric_name": objective.get('metric_name', ''),
-        "value_per_unit_gbp_m": table.value_per_unit_gbp_m,
-        "value_per_unit_low": getattr(table, 'value_per_unit_low', None),
-        "value_per_unit_high": getattr(table, 'value_per_unit_high', None),
-        "interactions": getattr(table, 'interactions', []),
-        "include_interactions": request.args.get('include_interactions', '1') != '0',
-        "actors": [
-            {"sector": a.sector, "weight": a.weight,
-             "strategies": [s.model_dump() for s in a.strategies]}
-            for a in table.actors
-        ],
-    })
+    return jsonify(payload)
+
+
+@app.route('/run/save', methods=['GET'])
+def save_run():
+    """Download the current run as a JSON file."""
+    stamp = datetime.now().strftime('%Y%m%d-%H%M')
+    body = json.dumps(dump_run(results), indent=2)
+    return Response(body, mimetype='application/json', headers={
+        'Content-Disposition': f'attachment; filename="evosocial-run-{stamp}.json"'})
+
+
+@app.route('/run/load', methods=['POST'])
+def load_saved_run():
+    """Replace the current run with one from an uploaded run file."""
+    upload = request.files.get('run_file')
+    try:
+        if not upload or not upload.filename:
+            raise ValueError("Choose a run file to load")
+        try:
+            data = json.load(upload.stream)
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            raise ValueError("That file is not valid JSON")
+        loaded = load_run(data, plot_dir=os.path.join(app.static_folder, 'plots'))
+    except ValueError as e:
+        results['load_error'] = str(e)
+        return redirect(url_for('hello_world'))
+    results.clear()
+    results.update(loaded)
+    results['load_error'] = None
+    return redirect(url_for('hello_world'))
 
 @app.route('/store_simulation_results', methods=['POST'])
 def store_simulation_results():

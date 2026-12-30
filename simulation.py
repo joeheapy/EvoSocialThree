@@ -67,6 +67,12 @@ class SystemModel:
     E_lo: Optional[np.ndarray] = None
     E_hi: Optional[np.ndarray] = None
     interactions: Optional[List[dict]] = None   # the validated list, for display
+    # From the outcome target. Carried through for later use (years on the time
+    # axis, a bounded metric); the analysis does not use them yet.
+    timeframe_years: Optional[int] = None
+    metric_type: Optional[str] = None
+    lower_bound: Optional[float] = None
+    upper_bound: Optional[float] = None
 
     @property
     def interacting(self) -> bool:
@@ -85,6 +91,7 @@ def model_from_payload(data: dict) -> SystemModel:
     Build the model from the JSON produced by /get_simulation_data:
     {baseline, target, unit, metric_name, value_per_unit_gbp_m,
      value_per_unit_low, value_per_unit_high,
+     timeframe_years, metric_type, lower_bound, upper_bound (optional),
      actors: [{sector, weight, strategies: [{id, description, delta, delta_low, delta_high,
                private_cost, cost_low, cost_high, payoff_epoch_0, behavior_share_epoch_0}]}]}
     Actors with fewer strategies are padded; padding is masked out by `valid`.
@@ -141,6 +148,10 @@ def model_from_payload(data: dict) -> SystemModel:
     if baseline == target:
         raise ValueError("Baseline and target cannot be equal")
 
+    lower, upper = _bounds(data.get("lower_bound"), data.get("upper_bound"), baseline, target)
+    years = data.get("timeframe_years")
+    years = int(years) if years is not None and float(years) > 0 else None
+
     inter = {}
     if data.get("include_interactions", True):
         index = {sid: (g, k) for g in range(G) for k, sid in enumerate(ids[g])}
@@ -156,8 +167,21 @@ def model_from_payload(data: dict) -> SystemModel:
         delta_lo=delta_lo, delta_hi=delta_hi, cost_lo=cost_lo, cost_hi=cost_hi,
         weight=None if any(w is None for w in weights) else np.array(weights, dtype=float),
         value_lo=data.get("value_per_unit_low"), value_hi=data.get("value_per_unit_high"),
+        timeframe_years=years, metric_type=data.get("metric_type"),
+        lower_bound=lower, upper_bound=upper,
         **inter,
     )
+
+
+def _bounds(lower, upper, baseline: float, target: float):
+    """The metric's natural limits, keeping only a limit that baseline and target respect."""
+    lower = None if lower is None else float(lower)
+    upper = None if upper is None else float(upper)
+    if lower is not None and lower > min(baseline, target):
+        lower = None
+    if upper is not None and upper < max(baseline, target):
+        upper = None
+    return lower, upper
 
 
 def parse_interactions(items: List[dict], index: dict, shape) -> dict:
@@ -371,7 +395,9 @@ def analyse(model: SystemModel, max_epochs: int = DEFAULT_MAX_EPOCHS) -> dict:
         "params": {
             "baseline": model.baseline, "target": model.target, "unit": model.unit,
             "metric_name": model.metric_name, "value_per_unit_gbp_m": model.value_per_unit_gbp_m,
-            "max_epochs": max_epochs,
+            "max_epochs": max_epochs, "timeframe_years": model.timeframe_years,
+            "metric_type": model.metric_type,
+            "lower_bound": model.lower_bound, "upper_bound": model.upper_bound,
         },
         "interactions": model.interactions or [],
         "feasible": feasible,

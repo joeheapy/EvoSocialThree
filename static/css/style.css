@@ -205,6 +205,36 @@ p {
   margin: 0;
 }
 
+/* Save run / Load run sit to the left of Submit and Start Over */
+.form-footer {
+  flex-wrap: wrap;
+  gap: 15px;
+}
+
+.run-file-buttons {
+  order: -1;
+  margin-right: auto;
+}
+
+a.reset-button,
+.run-load-label {
+  display: inline-block;
+  text-decoration: none;
+  line-height: normal;
+}
+
+.run-load-label:focus-within {
+  outline: 2px solid white;
+  outline-offset: 2px;
+}
+
+.run-load-error {
+  margin: 12px 0 0;
+  color: #ffd2d2;
+  font-size: 14px;
+  text-align: right;
+}
+
 .reset-button {
   background-color: rgba(255, 255, 255, 0.1);
   color: rgba(255, 255, 255, 0.8);

@@ -1,4 +1,4 @@
-from typing import List, Union
+from typing import List, Literal, Optional, Union
 import anthropic
 from pydantic import BaseModel, Field, validator, ValidationError
 from config import SOURCES_OF_UK_SOCIAL_DATA
@@ -12,6 +12,14 @@ class OutcomeTarget(BaseModel):
     to_value: Union[float, int] = Field(description="The desired level after intervention (number)")
     to_unit: str = Field(description="The same unit/population, phrased consistently with from_unit")
     timeframe_years: int = Field(description="Number of years to reach the target")
+    metric_type: Literal["rate", "count", "money", "index", "other"] = Field(
+        default="other",
+        description="What kind of number the metric is: 'rate' for a percentage or proportion, "
+                    "'count' for a number of people or events, 'money' for £, 'index' for a score")
+    lower_bound: Optional[float] = Field(
+        default=None, description="The lowest value the metric can take, e.g. 0 for a rate or count; null if none")
+    upper_bound: Optional[float] = Field(
+        default=None, description="The highest value the metric can take, e.g. 100 for a percentage; null if none")
     rationale: str = Field(description="1-2 sentences on why the target level and timeframe are ambitious yet plausible")
     sources: List[str] = Field(description="List of sources or references used for baseline data and target setting")
 
@@ -69,6 +77,9 @@ def infer_outcome_targets_from_problem(problem_description: str) -> OutcomeTarge
             • to_value: Target level after intervention (as a number, not string)  
             • to_unit: Same unit phrasing as from_unit
             • timeframe_years: Number of years to reach target (integer 1-20)
+            • metric_type: "rate" (a percentage or proportion), "count" (people or events), "money" (£), "index" (a score) or "other"
+            • lower_bound: The lowest value the metric can possibly take (for example 0 for a rate or count), or null if there is none
+            • upper_bound: The highest value the metric can possibly take (for example 100 for a percentage), or null if there is none
             • rationale: 1-2 sentences explaining why target is ambitious yet achievable
             • sources: Array of source references with titles, organizations, and years
 
