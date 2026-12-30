@@ -13,8 +13,10 @@ exact and cheap to solve:
 * To make strategy k the winner for actor g, top up its pay-off until it beats
   the actor's best alternative by a small margin:
       incentive[g,k] = max(0, max_{j≠k} payoff[g,j] − payoff[g,k] + margin[g])
-  (zero if k is already the actor's best strategy). This can be paid as a
-  subsidy for k, or applied as an equivalent penalty on the alternatives.
+  This is zero only if k already leads by at least the margin: a strategy
+  that is best by a hair still gets topped up, or the actor would take too
+  long to settle on it. It can be paid as a subsidy for k, or applied as an
+  equivalent penalty on the alternatives.
 
 * Choosing one strategy per actor moves the metric by
       gain[g,k] = direction × (delta[g,k] − Σ_j delta[g,j] × share0[g,j])
@@ -66,14 +68,17 @@ def actor_margins(payoff: np.ndarray, valid: np.ndarray) -> np.ndarray:
 
 
 def incentive_matrix(payoff: np.ndarray, margins: np.ndarray) -> np.ndarray:
-    """incentive[g,k]: £m needed to make strategy k actor g's best strategy."""
+    """
+    incentive[g,k]: £m needed for strategy k to beat actor g's other strategies
+    by margins[g]. Also applies to the actor's current best strategy: if it
+    leads by less than the margin (a near-tie), it is topped up too, because
+    the dynamics settle slowly, or not within the simulated rounds, when two
+    strategies pay almost the same.
+    """
     G, K = payoff.shape
     out = np.zeros((G, K))
     for g in range(G):
-        best = int(np.argmax(payoff[g]))
         for k in range(K):
-            if k == best:
-                continue
             others = np.delete(payoff[g], k)
             out[g, k] = max(0.0, others.max() - payoff[g, k] + margins[g])
     return out
@@ -133,7 +138,7 @@ def find_incentives(payoff: np.ndarray, delta: np.ndarray, share0: np.ndarray,
     inc = incentive_matrix(payoff, margins)
     inc[~valid] = np.inf
 
-    no_incentive = _package(np.argmax(payoff, axis=1), inc, gain, baseline, direction)
+    no_incentive = _package(np.argmax(payoff, axis=1), np.zeros((G, K)), gain, baseline, direction)
 
     frontier_raw = pareto_frontier(inc, gain)
     frontier = [_package(ch, inc, gain, baseline, direction) for _, _, ch in frontier_raw]
