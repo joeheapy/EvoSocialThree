@@ -113,15 +113,14 @@ def _spread(values):
 
 
 def _required_incentive(payoff, choice, margins):
-    """£m each draw needs, per actor, to make the chosen strategy win (n×G)."""
+    """£m each draw needs, per actor, for the chosen strategy to win by the
+    actor's margin (n×G); zero only where it already leads by that much."""
     n, G, K = payoff.shape
     idx = np.arange(G)
     own = payoff[:, idx, choice]
     others = payoff.copy()
     others[:, idx, choice] = -np.inf
-    need = others.max(axis=2) - own + margins[None]
-    already_best = own >= others.max(axis=2)
-    return np.where(already_best, 0.0, np.maximum(need, 0.0))
+    return np.maximum(others.max(axis=2) - own + margins[None], 0.0)
 
 
 def _incentive_matrix(choice, amounts, shape):

@@ -145,6 +145,23 @@ python main.py
 
 The application will automatically open in your browser at `http://localhost:5001`.
 
+### Running the Tests
+
+The tests check the methodology on seeded random problems and need no API calls or extra packages:
+
+```bash
+python -m unittest discover tests -v
+```
+
+They check the pay-off formula, the dynamics, that the exact search matches a brute-force search, that recommended packages reach the target when simulated, that the robust package holds on unseen draws, and that the gradient optimiser stays close to an enumeration benchmark when actors interact.
+
+`tests/methodology_findings.py` measures the method's known limitations (for example how often the cheapest package reaches the target under uncertainty) so changes to the methodology can be compared before and after:
+
+```bash
+python -m tests.methodology_findings          # random problems only (about a minute)
+python -m tests.methodology_findings --live   # also re-analyse the run held by the app on port 5001
+```
+
 ## Use Cases
 
 This tool is designed for:
