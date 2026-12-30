@@ -17,6 +17,7 @@ re-run to confirm that the system reaches the target.
 
 import os
 import re
+import textwrap
 import uuid
 from dataclasses import dataclass
 from typing import List, Optional
@@ -410,6 +411,49 @@ def _clear_old_plots(plot_dir: str) -> None:
                 pass  # already gone, or locked; not worth failing the run
 
 
+def _fit_axis_labels(fig, max_lines: int = 3, min_size: float = 7.0) -> None:
+    """Make every axis label fit along its axis, so none is cut off.
+
+    A label longer than its axis (a long metric name and unit on the y axis,
+    say) is wrapped onto up to max_lines lines; if that isn't enough the font
+    is made smaller, down to min_size, and then more lines are allowed."""
+    fig.canvas.draw()
+    renderer = fig.canvas.get_renderer()
+    for ax in fig.axes:
+        box = ax.get_window_extent(renderer)
+        for label, room in ((ax.xaxis.label, box.width), (ax.yaxis.label, box.height)):
+            text = " ".join(label.get_text().split())
+            if not text:
+                continue
+            vertical = label.get_rotation() % 180 == 90
+
+            def length():
+                ext = label.get_window_extent(renderer)
+                return ext.height if vertical else ext.width
+
+            label.set_text(text)
+            size, cap = label.get_fontsize(), max_lines
+            while length() > room:
+                # Widest wrap that fits, within the line cap; words are never split
+                for width in range(len(text), 0, -1):
+                    wrapped = textwrap.fill(text, width, break_long_words=False)
+                    if wrapped.count("\n") >= cap:
+                        break
+                    label.set_text(wrapped)
+                    if length() <= room:
+                        break
+                if length() <= room:
+                    break
+                if size > min_size:
+                    size = max(min_size, size - 1)
+                    label.set_fontsize(size)
+                elif cap < len(text):
+                    cap = len(text)  # smallest font: allow as many lines as it takes
+                else:
+                    break  # a single word longer than the axis; nothing more to do
+                label.set_text(text)
+
+
 def generate_plots(model: SystemModel, free_run: SimulationResult, nudged_run: SimulationResult, inc) -> dict:
     plot_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static", "plots")
     os.makedirs(plot_dir, exist_ok=True)
@@ -418,6 +462,7 @@ def generate_plots(model: SystemModel, free_run: SimulationResult, nudged_run: S
     files = {}
 
     def save(fig, name):
+        _fit_axis_labels(fig)
         filename = f"{uuid.uuid4().hex}_{name}.png"
         fig.savefig(os.path.join(plot_dir, filename), dpi=150, bbox_inches='tight')
         plt.close(fig)
@@ -517,6 +562,7 @@ def plot_uncertainty(model: SystemModel, mc: dict, central_cost: float) -> str:
         ax2.set_ylabel('Number of draws')
         ax2.grid(True, alpha=0.3)
     fig.tight_layout()
+    _fit_axis_labels(fig)
 
     filename = f"{uuid.uuid4().hex}_uncertainty.png"
     fig.savefig(os.path.join(plot_dir, filename), dpi=150, bbox_inches='tight')
