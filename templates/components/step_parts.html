@@ -36,10 +36,6 @@
 {% for w in widths %}<span class="sk-line" style="width: {{ w }}%"></span>{% endfor %}
 {%- endmacro %}
 
-{% macro preview_caption() -%}
-<p class="skeleton-caption">Preview of what this step will generate</p>
-{%- endmacro %}
-
 {# A table whose headers are real column names and whose cells are grey bars #}
 {% macro table(headers, rows, widths) -%}
 <div class="table-card skeleton" aria-hidden="true">
@@ -67,7 +63,6 @@
 {# ---------- per-step skeletons ---------- #}
 
 {% macro actors() -%}
-{{ preview_caption() }}
 {{ table(
   [('Actor (population)', 'c-actor sticky-col'), ('Index', 'c-id'), ('System role', 'c-text'), ('Strategies', 'c-text-wide')],
   4,
@@ -76,7 +71,6 @@
 {%- endmacro %}
 
 {% macro targets() -%}
-{{ preview_caption() }}
 <div class="skeleton skeleton-stack" aria-hidden="true">
   <div class="sk-panel">{{ bars([20]) }}{{ bars([85, 70]) }}</div>
   {% for i in range(3) %}
@@ -94,7 +88,6 @@
 {%- endmacro %}
 
 {% macro payoffs() -%}
-{{ preview_caption() }}
 <div class="skeleton skeleton-stack" aria-hidden="true">
   <div class="sk-panel">{{ bars([30]) }}{{ bars([90, 65]) }}</div>
 </div>
@@ -108,7 +101,6 @@
 {%- endmacro %}
 
 {% macro analysis() -%}
-{{ preview_caption() }}
 <div class="skeleton skeleton-stack" aria-hidden="true">
   {% for i in range(3) %}
   <div class="sk-card">
@@ -129,7 +121,6 @@
 {%- endmacro %}
 
 {% macro simulation() -%}
-{{ preview_caption() }}
 <div class="skeleton skeleton-stack" aria-hidden="true">
   <div class="sk-stats">
     {% for w in [50, 50, 80, 85] %}

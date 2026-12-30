@@ -1301,15 +1301,6 @@ p {
 /* =====================================================================
    Static skeleton previews (no animation)
    ===================================================================== */
-.skeleton-caption {
-  margin: 28px 0 4px;
-  font-size: 13px;
-  font-weight: 500;
-  letter-spacing: 0.5px;
-  text-transform: uppercase;
-  color: var(--jrf-dark-gray);
-}
-
 .skeleton {
   pointer-events: none;
   user-select: none;
@@ -1341,7 +1332,7 @@ p {
   display: flex;
   flex-direction: column;
   gap: 16px;
-  margin: 16px 0;
+  margin: 24px 0;
 }
 
 .sk-card,
