@@ -1,0 +1,487 @@
+{
+  "_note": "Simulation input captured from a real run on 30 Dec 2026 (Step 3 target: 25 -> 10 over 8 years). timeframe_years, metric_type and the bounds were added by hand from that run's Step 3 card.",
+  "metric_name": "Share of prisoners held in overcrowded accommodation (England and Wales)",
+  "unit": "% of prison population held in overcrowded accommodation (2024-25)",
+  "baseline": 25.0,
+  "target": 10.0,
+  "timeframe_years": 8,
+  "metric_type": "rate",
+  "lower_bound": 0,
+  "upper_bound": 100,
+  "value_per_unit_gbp_m": 90.0,
+  "value_per_unit_low": 30.0,
+  "value_per_unit_high": 250.0,
+  "include_interactions": true,
+  "interactions": [
+    {
+      "high": 500.0,
+      "kind": "payoff",
+      "low": 150.0,
+      "rationale": "Sustained central funding for community alternatives and resettlement offsets the cost to councils of prioritising housing and support for people leaving custody.",
+      "source": "CG-1",
+      "target": "LA-1",
+      "value": 300.0
+    },
+    {
+      "high": 80.0,
+      "kind": "payoff",
+      "low": 15.0,
+      "rationale": "Long-term commissioning and cross-department coordination give charities funding and partnership routes to scale services.",
+      "source": "CG-1",
+      "target": "CN-1",
+      "value": 40.0
+    },
+    {
+      "high": 200.0,
+      "kind": "payoff",
+      "low": 50.0,
+      "rationale": "Investment in community sentences, probation capacity and court resources makes full cooperation across the justice pipeline cheaper and more effective.",
+      "source": "CG-1",
+      "target": "JS-1",
+      "value": 120.0
+    },
+    {
+      "high": -100.0,
+      "kind": "payoff",
+      "low": -450.0,
+      "rationale": "Central deferral of reform leaves councils carrying unfunded resettlement and housing pressures, making a long-term focus less viable.",
+      "source": "CG-3",
+      "target": "LA-1",
+      "value": -250.0
+    },
+    {
+      "high": -0.5,
+      "kind": "effect",
+      "low": -3.0,
+      "rationale": "Community capacity funded by government is what lets courts and parole divert people from custody and release them on time, so the two reinforce each other.",
+      "source": "CG-1",
+      "target": "JS-1",
+      "value": -1.5
+    },
+    {
+      "high": -0.3,
+      "kind": "effect",
+      "low": -2.0,
+      "rationale": "Available housing on release allows timely parole and community sentences, and reduces recalls and homelessness-driven remand.",
+      "source": "LA-1",
+      "target": "JS-1",
+      "value": -1.0
+    },
+    {
+      "high": -0.2,
+      "kind": "effect",
+      "low": -1.2,
+      "rationale": "Continuity of health and mental health care makes community sentences and bail credible alternatives to custody and reduces recalls.",
+      "source": "HP-1",
+      "target": "JS-1",
+      "value": -0.6
+    },
+    {
+      "high": 3.0,
+      "kind": "effect",
+      "low": 0.5,
+      "rationale": "Without justice-system cooperation, extra capacity and rehabilitation funding is partly absorbed by sustained sentencing and recall flows, weakening its effect.",
+      "source": "JS-3",
+      "target": "CG-1",
+      "value": 1.5
+    },
+    {
+      "high": -8.0,
+      "kind": "payoff",
+      "low": -35.0,
+      "rationale": "Disengagement by service users reduces uptake and outcomes of charity programmes, eroding their value and funder confidence.",
+      "source": "AP-3",
+      "target": "CN-1",
+      "value": -20.0
+    },
+    {
+      "high": 60.0,
+      "kind": "payoff",
+      "low": 15.0,
+      "rationale": "Patient multi-year capital lets charities scale services and build evidence, improving their net return.",
+      "source": "SI-1",
+      "target": "CN-1",
+      "value": 35.0
+    },
+    {
+      "high": 15.0,
+      "kind": "payoff",
+      "low": 3.0,
+      "rationale": "Inclusive recruitment and training offer employment routes that increase the payoff of active participation in rehabilitation.",
+      "source": "PS-1",
+      "target": "AP-1",
+      "value": 8.0
+    },
+    {
+      "high": 120.0,
+      "kind": "payoff",
+      "low": 20.0,
+      "rationale": "Charity delivery of resettlement and support services shares the burden of local authority prevention and housing work.",
+      "source": "CN-1",
+      "target": "LA-1",
+      "value": 60.0
+    }
+  ],
+  "actors": [
+    {
+      "sector": "Central Government",
+      "strategies": [
+        {
+          "behavior_share_epoch_0": 0.15,
+          "commitment_level": "High",
+          "cost_high": 7000.0,
+          "cost_low": 3000.0,
+          "delta": -9.0,
+          "delta_high": -5.0,
+          "delta_low": -13.0,
+          "description": "Proactive system-wide investment: sustained funding for capacity, community alternatives, rehabilitation and prevention, coordinated across departments with a long-term horizon.",
+          "id": "CG-1",
+          "payoff_epoch_0": -4014.0,
+          "private_cost": 4500.0
+        },
+        {
+          "behavior_share_epoch_0": 0.55,
+          "commitment_level": "Medium",
+          "cost_high": 2500.0,
+          "cost_low": 800.0,
+          "delta": -5.0,
+          "delta_high": -2.0,
+          "delta_low": -8.0,
+          "description": "Reactive targeted intervention: balanced medium-term measures such as early release schemes and selective capacity additions, responding to crisis points without structural reform.",
+          "id": "CG-2",
+          "payoff_epoch_0": -1230.0,
+          "private_cost": 1500.0
+        },
+        {
+          "behavior_share_epoch_0": 0.3,
+          "commitment_level": "Low",
+          "cost_high": 300.0,
+          "cost_low": 30.0,
+          "delta": 1.0,
+          "delta_high": 3.0,
+          "delta_low": -1.0,
+          "description": "Minimal compliance: short-term containment of pressures, deferring structural reform and prioritising political and fiscal expediency.",
+          "id": "CG-3",
+          "payoff_epoch_0": -154.0,
+          "private_cost": 100.0
+        }
+      ],
+      "weight": 0.6
+    },
+    {
+      "sector": "Justice System",
+      "strategies": [
+        {
+          "behavior_share_epoch_0": 0.15,
+          "commitment_level": "High",
+          "cost_high": 700.0,
+          "cost_low": 200.0,
+          "delta": -4.0,
+          "delta_high": -1.5,
+          "delta_low": -6.0,
+          "description": "Full cooperation across the justice pipeline: shared data, coordinated use of community sentences and timely hearings and parole, focused on reducing reoffending and unnecessary custody.",
+          "id": "JS-1",
+          "payoff_epoch_0": -256.0,
+          "private_cost": 400.0
+        },
+        {
+          "behavior_share_epoch_0": 0.45,
+          "commitment_level": "Medium",
+          "cost_high": 300.0,
+          "cost_low": 60.0,
+          "delta": -2.0,
+          "delta_high": -0.5,
+          "delta_low": -3.5,
+          "description": "Selective cooperation: adapting practice in some areas or case types when guidance or resources allow, while keeping existing institutional routines elsewhere.",
+          "id": "JS-2",
+          "payoff_epoch_0": -78.0,
+          "private_cost": 150.0
+        },
+        {
+          "behavior_share_epoch_0": 0.4,
+          "commitment_level": "Low",
+          "cost_high": 60.0,
+          "cost_low": 5.0,
+          "delta": 0.5,
+          "delta_high": 2.0,
+          "delta_low": -0.5,
+          "description": "Institutional self-protection: working within individual agency remits, maintaining current practices and process targets with little cross-system coordination.",
+          "id": "JS-3",
+          "payoff_epoch_0": -38.0,
+          "private_cost": 20.0
+        }
+      ],
+      "weight": 0.4
+    },
+    {
+      "sector": "Local Authorities",
+      "strategies": [
+        {
+          "behavior_share_epoch_0": 0.1,
+          "commitment_level": "High",
+          "cost_high": 1500.0,
+          "cost_low": 500.0,
+          "delta": -2.0,
+          "delta_high": -0.7,
+          "delta_low": -3.5,
+          "description": "Long-term system focus: embedding prevention and resettlement in local planning, prioritising housing and support for people leaving custody and working closely with partners.",
+          "id": "LA-1",
+          "payoff_epoch_0": -846.0,
+          "private_cost": 900.0
+        },
+        {
+          "behavior_share_epoch_0": 0.35,
+          "commitment_level": "Medium",
+          "cost_high": 600.0,
+          "cost_low": 150.0,
+          "delta": -1.0,
+          "delta_high": -0.3,
+          "delta_low": -2.0,
+          "description": "Balanced medium-term approach: supporting resettlement where statutory duties and budgets allow, with partnership work on selected cohorts or areas.",
+          "id": "LA-2",
+          "payoff_epoch_0": -323.0,
+          "private_cost": 350.0
+        },
+        {
+          "behavior_share_epoch_0": 0.55,
+          "commitment_level": "Low",
+          "cost_high": 40.0,
+          "cost_low": 0.0,
+          "delta": 0.3,
+          "delta_high": 1.0,
+          "delta_low": 0.0,
+          "description": "Statutory minimum: meeting only legal obligations under budget pressure, giving low priority to people with offending histories.",
+          "id": "LA-3",
+          "payoff_epoch_0": -18.1,
+          "private_cost": 10.0
+        }
+      ],
+      "weight": 0.3
+    },
+    {
+      "sector": "Charities/NGOs",
+      "strategies": [
+        {
+          "behavior_share_epoch_0": 0.25,
+          "commitment_level": "High",
+          "cost_high": 300.0,
+          "cost_low": 80.0,
+          "delta": -1.5,
+          "delta_high": -0.4,
+          "delta_low": -3.0,
+          "description": "Proactive collaboration: pooling evidence, delivering and scaling services, and combining frontline work with sustained policy advocacy and partnership with statutory bodies.",
+          "id": "CN-1",
+          "payoff_epoch_0": -42.0,
+          "private_cost": 150.0
+        },
+        {
+          "behavior_share_epoch_0": 0.45,
+          "commitment_level": "Medium",
+          "cost_high": 120.0,
+          "cost_low": 30.0,
+          "delta": -0.6,
+          "delta_high": -0.1,
+          "delta_low": -1.2,
+          "description": "Selective engagement: focusing on specific causes or groups and partnering opportunistically when funding is available.",
+          "id": "CN-2",
+          "payoff_epoch_0": -16.800000000000004,
+          "private_cost": 60.0
+        },
+        {
+          "behavior_share_epoch_0": 0.3,
+          "commitment_level": "Low",
+          "cost_high": 30.0,
+          "cost_low": 8.0,
+          "delta": -0.1,
+          "delta_high": 0.1,
+          "delta_low": -0.3,
+          "description": "Narrow operational focus: continuing small-scale existing activity with limited collaboration, advocacy or expansion.",
+          "id": "CN-3",
+          "payoff_epoch_0": -7.8,
+          "private_cost": 15.0
+        }
+      ],
+      "weight": 0.8
+    },
+    {
+      "sector": "Private Sector",
+      "strategies": [
+        {
+          "behavior_share_epoch_0": 0.1,
+          "commitment_level": "High",
+          "cost_high": 900.0,
+          "cost_low": 250.0,
+          "delta": -2.5,
+          "delta_high": -0.8,
+          "delta_low": -4.0,
+          "description": "Shared-value partnership: investing in quality delivery, inclusive recruitment, training and transparent outcome-focused contracts aligned with reducing reoffending.",
+          "id": "PS-1",
+          "payoff_epoch_0": -455.0,
+          "private_cost": 500.0
+        },
+        {
+          "behavior_share_epoch_0": 0.6,
+          "commitment_level": "Medium",
+          "cost_high": 400.0,
+          "cost_low": 80.0,
+          "delta": -1.0,
+          "delta_high": -0.3,
+          "delta_low": -2.0,
+          "description": "Contract-led engagement: delivering agreed services and some employment initiatives where commercially sound or reputationally useful.",
+          "id": "PS-2",
+          "payoff_epoch_0": -182.0,
+          "private_cost": 200.0
+        },
+        {
+          "behavior_share_epoch_0": 0.3,
+          "commitment_level": "Low",
+          "cost_high": 30.0,
+          "cost_low": 0.0,
+          "delta": 0.2,
+          "delta_high": 0.8,
+          "delta_low": -0.2,
+          "description": "Short-term self-interest: maximising profit and minimising obligations, with limited transparency and no wider rehabilitation commitment.",
+          "id": "PS-3",
+          "payoff_epoch_0": -13.6,
+          "private_cost": 10.0
+        }
+      ],
+      "weight": 0.2
+    },
+    {
+      "sector": "Healthcare Providers",
+      "strategies": [
+        {
+          "behavior_share_epoch_0": 0.15,
+          "commitment_level": "High",
+          "cost_high": 2000.0,
+          "cost_low": 700.0,
+          "delta": -2.0,
+          "delta_high": -0.6,
+          "delta_low": -3.5,
+          "description": "Integrated care: committing resources to in-prison and community health services with seamless continuity of care and shared information across justice and social care.",
+          "id": "HP-1",
+          "payoff_epoch_0": -1128.0,
+          "private_cost": 1200.0
+        },
+        {
+          "behavior_share_epoch_0": 0.45,
+          "commitment_level": "Medium",
+          "cost_high": 800.0,
+          "cost_low": 200.0,
+          "delta": -0.9,
+          "delta_high": -0.2,
+          "delta_low": -1.8,
+          "description": "Targeted provision: prioritising the most acute needs and offering partial coordination with justice agencies within existing capacity.",
+          "id": "HP-2",
+          "payoff_epoch_0": -417.6,
+          "private_cost": 450.0
+        },
+        {
+          "behavior_share_epoch_0": 0.4,
+          "commitment_level": "Low",
+          "cost_high": 60.0,
+          "cost_low": 0.0,
+          "delta": 0.2,
+          "delta_high": 0.7,
+          "delta_low": -0.2,
+          "description": "Standard-service minimalism: providing baseline care only, with weak continuity and limited information sharing.",
+          "id": "HP-3",
+          "payoff_epoch_0": -27.2,
+          "private_cost": 20.0
+        }
+      ],
+      "weight": 0.4
+    },
+    {
+      "sector": "Social Investors",
+      "strategies": [
+        {
+          "behavior_share_epoch_0": 0.1,
+          "commitment_level": "High",
+          "cost_high": 250.0,
+          "cost_low": 60.0,
+          "delta": -1.0,
+          "delta_high": -0.3,
+          "delta_low": -2.0,
+          "description": "Patient long-term capital: committing flexible multi-year funding, sharing risk and data, and backing evidence-building and scaling of effective approaches.",
+          "id": "SI-1",
+          "payoff_epoch_0": -84.0,
+          "private_cost": 120.0
+        },
+        {
+          "behavior_share_epoch_0": 0.4,
+          "commitment_level": "Medium",
+          "cost_high": 100.0,
+          "cost_low": 20.0,
+          "delta": -0.4,
+          "delta_high": -0.1,
+          "delta_low": -0.9,
+          "description": "Selective investment: funding proven or lower-risk projects with defined returns and moderate time horizons.",
+          "id": "SI-2",
+          "payoff_epoch_0": -35.6,
+          "private_cost": 50.0
+        },
+        {
+          "behavior_share_epoch_0": 0.5,
+          "commitment_level": "Low",
+          "cost_high": 10.0,
+          "cost_low": 0.0,
+          "delta": 0.0,
+          "delta_high": 0.2,
+          "delta_low": -0.1,
+          "description": "Risk-averse withdrawal: prioritising financial returns and short-term, easily measured outcomes, avoiding the justice sector.",
+          "id": "SI-3",
+          "payoff_epoch_0": -2.0,
+          "private_cost": 2.0
+        }
+      ],
+      "weight": 0.4
+    },
+    {
+      "sector": "Affected Populations",
+      "strategies": [
+        {
+          "behavior_share_epoch_0": 0.15,
+          "commitment_level": "High",
+          "cost_high": 160.0,
+          "cost_low": 30.0,
+          "delta": -1.5,
+          "delta_high": -0.4,
+          "delta_low": -3.0,
+          "description": "Active participation: engaging fully in rehabilitation, peer support, co-design and constructive reform dialogue, with staff and families supporting a cooperative culture.",
+          "id": "AP-1",
+          "payoff_epoch_0": -12.5,
+          "private_cost": 80.0
+        },
+        {
+          "behavior_share_epoch_0": 0.5,
+          "commitment_level": "Medium",
+          "cost_high": 60.0,
+          "cost_low": 10.0,
+          "delta": -0.6,
+          "delta_high": -0.1,
+          "delta_low": -1.3,
+          "description": "Conditional engagement: taking part in programmes and consultations when they are accessible, safe and credibly beneficial.",
+          "id": "AP-2",
+          "payoff_epoch_0": -3.0,
+          "private_cost": 30.0
+        },
+        {
+          "behavior_share_epoch_0": 0.35,
+          "commitment_level": "Low",
+          "cost_high": 40.0,
+          "cost_low": 0.0,
+          "delta": 0.8,
+          "delta_high": 2.0,
+          "delta_low": 0.0,
+          "description": "Disengagement or resistance: withdrawing from programmes or taking adversarial action due to distrust, unsafe conditions or exhaustion.",
+          "id": "AP-3",
+          "payoff_epoch_0": -46.0,
+          "private_cost": 10.0
+        }
+      ],
+      "weight": 0.5
+    }
+  ]
+}

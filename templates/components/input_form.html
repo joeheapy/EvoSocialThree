@@ -33,9 +33,35 @@
             Start Over
           </button>
         </div>
+        <div class="form-buttons run-file-buttons">
+          {% if results['problem_submitted'] %}
+          <a href="/run/save" class="reset-button" download>Save run</a>
+          {% endif %}
+          <label class="reset-button run-load-label">
+            Load run
+            <input
+              type="file"
+              name="run_file"
+              form="loadRunForm"
+              accept=".json,application/json"
+              class="visually-hidden"
+              onchange="this.form.submit()"
+            />
+          </label>
+        </div>
       </div>
+      {% if results.get('load_error') %}
+      <p class="run-load-error" role="alert">{{ results['load_error'] }}</p>
+      {% endif %}
     </form>
     <form id="resetForm" method="POST" action="/reset" class="reset-form"></form>
+    <form
+      id="loadRunForm"
+      method="POST"
+      action="/run/load"
+      enctype="multipart/form-data"
+      class="reset-form"
+    ></form>
   </div>
 </div>
 

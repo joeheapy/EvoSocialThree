@@ -51,13 +51,13 @@ Search for and use current information about each actor's:
 - Resource deployment patterns over the last 1-2 years
 
 **Allocation Logic**
+Estimate what actors are doing now, from evidence of their behaviour, not what would be best for them. You are deliberately not shown any estimate of the pay-offs: the shares are used as independent evidence about how attractive each strategy currently is.
 Consider that actors typically:
-- Allocate MORE behavior to strategies with higher payoffs (unless constrained)
 - May be constrained by political feasibility, existing commitments, or institutional capacity
 - Often maintain some level of activity across all strategies rather than going "all in" on one
 - Balance short-term political considerations with longer-term effectiveness
 
-**High-commitment strategies** tend to get smaller behavior shares initially due to political/resource constraints, even if they have good long-term payoffs.
+**High-commitment strategies** tend to get smaller behavior shares initially due to political/resource constraints, even if they would be effective.
 
 **Medium and low-commitment strategies** often get larger current behavior shares as they're easier to implement and maintain.
 
@@ -111,15 +111,16 @@ def infer_behavior_shares(problem_description: str, actors_with_payoffs: List[Ac
             current_share = getattr(strategy, 'behavior_share_epoch_0', None)
             print(f"DEBUG: Strategy {j}: {strategy.id}, current behavior_share: {current_share}")
     
-    # Send only what the estimate needs; the numbers are merged back in code so
-    # the LLM cannot alter the payoff data.
+    # Send only the strategy descriptions. Pay-offs are left out on purpose so
+    # the shares are independent evidence about behaviour, not an echo of the
+    # pay-off estimates; the shares are merged back in code.
     slim = [
         {
             "actor_id": a.actor_id,
             "sector": a.sector,
             "strategies": [
                 {"id": s.id, "commitment_level": s.commitment_level,
-                 "description": s.description, "payoff_gbp_m": s.payoff_epoch_0}
+                 "description": s.description}
                 for s in a.strategies
             ],
         }

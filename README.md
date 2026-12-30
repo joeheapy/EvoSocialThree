@@ -153,14 +153,24 @@ The tests check the methodology on seeded random problems and need no API calls 
 python -m unittest discover tests -v
 ```
 
-They check the pay-off formula, the dynamics, that the exact search matches a brute-force search, that recommended packages reach the target when simulated, that the robust package holds on unseen draws, and that the gradient optimiser stays close to an enumeration benchmark when actors interact.
+They check the pay-off formula, the dynamics, that the exact search matches a brute-force search, that recommended packages reach the target when simulated, that the robust package holds on unseen draws, and that the gradient optimiser stays close to an enumeration benchmark when actors interact. They also check that runs save and load without change.
 
-`tests/methodology_findings.py` measures the method's known limitations (for example how often the cheapest package reaches the target under uncertainty) so changes to the methodology can be compared before and after:
+`tests/fixtures/overcrowding_run.json` is the simulation input of a real run (prison overcrowding, 25% to 10% over 8 years). A test re-analyses it and compares the headline results with `tests/fixtures/overcrowding_baseline.json`, so any change to the results is noticed. After an intended change to the method, record the new results with:
 
 ```bash
-python -m tests.methodology_findings          # random problems only (about a minute)
+python -m tests.test_runs --update-baseline
+```
+
+`tests/methodology_findings.py` measures the method's known limitations (for example how often the cheapest package reaches the target under uncertainty) so changes to the methodology can be compared before and after. The results before the methodology changes are in `tests/fixtures/findings_baseline.txt`.
+
+```bash
+python -m tests.methodology_findings          # random problems and the saved real run (about a minute)
 python -m tests.methodology_findings --live   # also re-analyse the run held by the app on port 5001
 ```
+
+### Saving and Loading Runs
+
+The app keeps the current run in memory, so restarting it loses the run. Use **Save run** in Step 1 to download everything the six steps produced as a JSON file, and **Load run** to bring it back later. If the charts of a saved simulation have since been replaced, the simulation is cleared on loading; run it again to get the same results.
 
 ## Use Cases
 

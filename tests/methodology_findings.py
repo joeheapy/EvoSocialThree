@@ -5,15 +5,15 @@ These are not pass/fail tests: each one prints a measurement of a design
 limitation, so the effect of changing the methodology can be compared
 before and after. Run from the project root:
 
-    .venv/bin/python -m tests.methodology_findings          # random problems only
+    .venv/bin/python -m tests.methodology_findings          # random problems and the saved real run
     .venv/bin/python -m tests.methodology_findings --live   # also the run held by the app on :5001
 
---live reads the app's current run (read-only) and re-runs the analysis
-without saving charts.
+The saved real run is tests/fixtures/overcrowding_run.json. --live reads the
+app's current run (read-only) and re-runs the analysis without saving charts.
+The results on main before the methodology changes are in
+tests/fixtures/findings_baseline.txt.
 """
 
-import contextlib
-import io
 import sys
 import time
 
@@ -25,7 +25,7 @@ from maths.dynamics import simulate
 from maths.incentives import find_incentives
 from maths.uncertainty import check_uncertainty, settle, _reached
 from simulation import run_simulation
-from tests.helpers import app_warm_starts, equilibrium_benchmark, random_interactions, random_problem, uncertain_inputs
+from tests.helpers import analyse_quietly, app_warm_starts, load_fixture, equilibrium_benchmark, random_interactions, random_problem, uncertain_inputs
 
 
 def show(name, detail):
@@ -145,32 +145,34 @@ def gradient_optimiser(rng, n=25):
          f"{np.mean(times):.1f}s per run")
 
 
-def live_run():
-    import json
-    import urllib.request
+def real_run(data, label):
+    """Measurements on a real run's simulation input, without saving charts."""
     import simulation
-    try:
-        data = json.load(urllib.request.urlopen("http://127.0.0.1:5001/get_simulation_data", timeout=5))
-    except Exception as e:
-        show("The run held by the app", f"skipped: could not read it ({e})")
-        return
-    simulation.generate_plots = lambda *a, **k: {}      # don't write or delete any charts
-    simulation.plot_uncertainty = lambda *a, **k: ""
     model = simulation.model_from_payload(data)
     best = model.payoff.argmax(axis=1)
     drift = run_simulation(model, None, 300).P_series[-1]
     t = time.time()
-    with contextlib.redirect_stdout(io.StringIO()):
-        out = simulation.analyse(model)
+    out = analyse_quietly(model)
     elapsed = time.time() - t
     w, unc = out["with_incentives"], out["uncertainty"] or {}
     robust = unc.get("robust")
-    show(f"The run held by the app: {data['metric_name']}",
+    show(f"{label}: {data['metric_name']}",
          f"{np.mean(model.share0[np.arange(len(best)), best]):.0%} of today's effort is on each actor's best "
          f"strategy, so with no incentives the metric drifts {model.baseline:g} → {drift:.1f}\n"
          f"  package £{w['total_cost']:,.0f}m ({out['method']}, {elapsed:.0f}s), reaches target "
          f"{w['reaches_target']}; succeeds in {(unc.get('recommended') or {}).get('success_rate', float('nan')):.0%} "
          f"of draws; robust package: {'£%.0fm' % robust['total_cost'] if robust else 'none found'}")
+
+
+def live_run():
+    import json
+    import urllib.request
+    try:
+        data = json.load(urllib.request.urlopen("http://127.0.0.1:5001/get_simulation_data", timeout=5))
+    except Exception as e:
+        show("The run held by the app", f"skipped: could not read it ({e})")
+        return
+    real_run(data, "The run held by the app")
 
 
 if __name__ == "__main__":
@@ -181,6 +183,7 @@ if __name__ == "__main__":
     metric_unbounded()
     uncertainty_success(np.random.default_rng(2026))
     gradient_optimiser(np.random.default_rng(78))
+    real_run(load_fixture(), "The saved real run")
     if "--live" in sys.argv:
         live_run()
     print(f"\nDone in {time.time() - start:.0f}s")

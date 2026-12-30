@@ -3,7 +3,11 @@ Shared helpers for the methodology tests: random problems shaped like the
 app's, and brute-force benchmarks to check the optimisers against.
 """
 
+import contextlib
+import io
 import itertools
+import json
+import os
 
 import numpy as np
 
@@ -128,3 +132,48 @@ def app_warm_starts(p, A):
     adjusted = np.zeros((G, K))
     adjusted[np.arange(G), adj.best.choice] = adj.best.incentives
     return [exact, adjusted]
+
+
+# ---- The saved real run -------------------------------------------------------
+
+FIXTURES = os.path.join(os.path.dirname(__file__), "fixtures")
+OVERCROWDING_RUN = os.path.join(FIXTURES, "overcrowding_run.json")
+OVERCROWDING_BASELINE = os.path.join(FIXTURES, "overcrowding_baseline.json")
+
+
+def load_fixture(path=OVERCROWDING_RUN) -> dict:
+    with open(path) as f:
+        data = json.load(f)
+    data.pop("_note", None)
+    return data
+
+
+def analyse_quietly(model) -> dict:
+    """simulation.analyse without writing or deleting any charts, and without its prints."""
+    import simulation
+    saved = simulation.generate_plots, simulation.plot_uncertainty
+    simulation.generate_plots = lambda *a, **k: {}
+    simulation.plot_uncertainty = lambda *a, **k: ""
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            return simulation.analyse(model)
+    finally:
+        simulation.generate_plots, simulation.plot_uncertainty = saved
+
+
+def key_numbers(out: dict) -> dict:
+    """The headline results of an analysis, for comparing runs before and after a change."""
+    unc = out.get("uncertainty") or {}
+    robust = unc.get("robust")
+    w = out["with_incentives"]
+    return {
+        "method": out["method"],
+        "feasible": bool(out["feasible"]),
+        "no_incentive_final_value": out["no_incentive"]["final_value"],
+        "package_cost": w["total_cost"],
+        "package_final_value": w["final_value"],
+        "package_t_hit": w["t_hit"],
+        "package": {r["strategy_id"]: r["incentive"] for r in w["rows"]},
+        "success_rate": (unc.get("recommended") or {}).get("success_rate"),
+        "robust_cost": robust["total_cost"] if robust else None,
+    }
