@@ -16,6 +16,7 @@ re-run to confirm that the system reaches the target.
 """
 
 import os
+import re
 import uuid
 from dataclasses import dataclass
 from typing import List, Optional
@@ -394,9 +395,25 @@ def analyse(model: SystemModel, max_epochs: int = DEFAULT_MAX_EPOCHS) -> dict:
     }
 
 
+# Charts this module writes: "<32 hex chars>_<name>.png"
+_PLOT_FILE = re.compile(r"^[0-9a-f]{32}_[a-z]+\.png$")
+
+
+def _clear_old_plots(plot_dir: str) -> None:
+    """Delete the previous run's charts so the folder only holds the latest run.
+    Only files matching this module's naming pattern are removed."""
+    for name in os.listdir(plot_dir):
+        if _PLOT_FILE.match(name):
+            try:
+                os.remove(os.path.join(plot_dir, name))
+            except OSError:
+                pass  # already gone, or locked; not worth failing the run
+
+
 def generate_plots(model: SystemModel, free_run: SimulationResult, nudged_run: SimulationResult, inc) -> dict:
     plot_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static", "plots")
     os.makedirs(plot_dir, exist_ok=True)
+    _clear_old_plots(plot_dir)  # runs first in each simulation; the uncertainty chart is saved after
     unit = f" ({model.unit})" if model.unit else ""
     files = {}
 

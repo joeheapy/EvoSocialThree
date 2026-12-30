@@ -27,10 +27,6 @@ body {
   padding: 0;
 }
 
-/* Smooth scrolling for anchor links */
-html {
-  scroll-behavior: smooth;
-}
 
 /* Add some padding to account for any fixed headers */
 section[id] {
