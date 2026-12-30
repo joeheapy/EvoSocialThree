@@ -96,10 +96,7 @@
           <h2>Infer actors in the ecosystem</h2>
         </div>
         <p class="step-description">
-          Identify the major sectors and actors involved in the problem. This
-          analysis will help us understand who can contribute to solving the
-          problem and how their actions impact the system. Each actor gets three
-          strategies, from high to low commitment.
+          This step reads your problem and names the sectors and actors who shape it, such as government, public services, charities, businesses and the people affected. Each actor gets three strategies, from high to low commitment. The outcome of a social problem is the sum of many actors' choices. Knowing who can act, and what each could realistically do, gives the simulation its players and their options.
           <span class="time-label">About 20 seconds</span>
         </p>
 
@@ -121,11 +118,7 @@
           <h2>Propose measurable system outcomes</h2>
         </div>
         <p class="step-description">
-          Propose measurable outcome targets that can be used to track progress
-          towards solving the problem, using current UK data found by web search.
-          These targets will be used to evaluate the effectiveness of strategies
-          and interventions. <strong>Choose one</strong> of the three targets to
-          drive the simulation.
+          Current UK data is found by web search and used to propose three measurable targets, each with today's level, a goal, a timeframe and sources. <strong>Choose one</strong> to drive the rest of the analysis. The simulation needs a single number to move. Every strategy, pay-off and incentive in the later steps is judged by how far it moves this metric towards the target.
           <span class="time-label">About 20 seconds</span>
         </p>
 
@@ -147,12 +140,7 @@
           <h2>Calculate payoffs and estimate the share of behaviours</h2>
         </div>
         <p class="step-description">
-          Calculate the payoffs for each strategy, considering both the impact
-          on the target metric and the private costs to each actor. The size of
-          each payoff is an indicator of how likely an actor is to adopt each
-          strategy. Payoffs drive the evolutionary dynamics of the system. Then,
-          estimate the share of behaviours for each strategy, and the most
-          important interactions between actors.
+          Each strategy is given an estimate of how much it moves the target metric and what it costs the actor. The pay-off weighs the share of the benefit the actor gets back against that cost. This step also estimates how actors split their effort between strategies today, and where one actor's choice changes another's pay-off. Every estimate comes with a range, and web search is used where data exist. Actors tend to drift towards the strategies that pay them most. Pay-offs show which way each actor is pulled, behaviour shares show where they start, and interactions capture how they affect each other. Together they drive the simulation in Step 6.
           <span class="time-label">About a minute</span>
         </p>
 
@@ -178,9 +166,7 @@
           <h2>Quickly analyse three example strategies</h2>
         </div>
         <p class="step-description">
-          Pick three example strategies from the pay-off table, with high,
-          middling and negative pay-offs, and give a quick analysis of their
-          economic attractiveness and what it means for intervention design.
+          Three strategies are picked from the pay-off table, with a high, a middling and a negative pay-off, and explains why each is or isn't attractive to the actor. It's a quick check that the numbers make sense, and it shows where help is needed: a strategy that is good for the problem but doesn't pay the actor won't happen on its own.
           <span class="time-label">About 10 seconds</span>
         </p>
 
@@ -202,13 +188,7 @@
           <h2>Simulate the system and find the incentives</h2>
         </div>
         <p class="step-description">
-          Simulate how actors shift towards their highest-pay-off strategies and
-          where the metric ends up with no intervention. Then find the cheapest
-          set of incentives that moves the system to the target, simulate again
-          to confirm it, and check how robust it is to the uncertainty in the
-          estimates. When actors are independent this is an exact search; when
-          they interact it uses a gradient-based optimiser through the simulated
-          dynamics.
+          The simulation lets actors shift, round by round, towards their best-paying strategies and shows where the metric settles with no intervention. It then finds the cheapest set of incentives that moves the system to the target, reruns the simulation to confirm it, and repeats it across many draws from the estimate ranges to test how robust it is. This answers the policy question: will the target be met without help, and if not, what is the least it would cost to change actors' choices enough to reach it? When actors interact there is no exact answer, so a slower optimiser searches through the simulated dynamics instead.
           <span class="time-label">2–5 seconds, up to about a minute when actors interact</span>
         </p>
 
