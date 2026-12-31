@@ -135,10 +135,12 @@
           </td>
         </tr>
         <tr>
-          <td class="c-short"><strong>Behaviour share</strong></td>
+          <td class="c-short"><strong>Take-up today</strong></td>
           <td class="c-text">
-            How the actor's effort is split across its strategies today. Each
-            actor's shares sum to 1.
+            The share of the sector using each strategy today; each actor's
+            take-up sums to 100%. Estimated from evidence of current behaviour,
+            without seeing the pay-offs, so Step 6 can check how closely
+            behaviour follows the pay-offs.
           </td>
         </tr>
       </tbody>
@@ -159,7 +161,7 @@
         <th class="c-num">Private cost<br /><small>(£m)</small></th>
         <th class="c-num-narrow">Weight</th>
         <th class="c-num">Pay-off<br /><small>(£m)</small></th>
-        <th class="c-num">Behaviour<br />share</th>
+        <th class="c-num">Take-up<br />today</th>
         <th class="c-text">Short description</th>
       </tr>
     </thead>
@@ -187,7 +189,7 @@
         <td class="c-num">{{ strat.payoff_epoch_0 | num(signed=True) }}</td>
         <td class="c-num">
           {% if strat.behavior_share_epoch_0 is not none %}
-          {{ '%.3f'|format(strat.behavior_share_epoch_0) }}
+          {{ '%.1f'|format(strat.behavior_share_epoch_0 * 100) }}%
           {% else %}<em>n/a</em>{% endif %}
         </td>
         <td class="c-text">{{ strat.description }}</td>

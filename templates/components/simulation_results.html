@@ -5,20 +5,18 @@
 {% set unit_short = unit if unit|length <= 16 else 'metric units' %}
 {% set free = sim.no_incentive %}
 {% set best = sim.with_incentives %}
-{% set gradient = sim.method == 'gradient' %}
 <div class="simulation-results-container">
   <div class="simulation-summary">
     <h3>Summary</h3>
     <p class="plot-description">
-      {% if gradient %}
-      Method: <strong>gradient optimiser</strong>, because {{ sim.interactions|length }}
-      interactions make each actor's best strategy depend on the others.
-      Incentives were tuned by differentiating through the simulated dynamics.
-      The result is a good package, not a proven cheapest one.
-      {% else %}
-      Method: <strong>exact search</strong>. Actors are treated as independent, so the
-      cheapest package below is guaranteed to be the cheapest under the central estimates.
-      {% endif %}
+      Each actor is a whole sector, so incentives shift the <em>share</em> of
+      the sector that takes up a strategy (its take-up), not a single
+      decision. The model is calibrated so that today's take-up is where the
+      system rests with no incentives. Incentives are paid by HM Treasury in
+      proportion to take-up, and the package below is the cheapest the
+      optimiser found that moves the settled metric to the target.
+      {% if sim.interactions %}It allows for {{ sim.interactions|length }}
+      interactions between actors.{% endif %}
     </p>
     <div class="summary-stats">
       <div class="stat-item">
@@ -38,10 +36,10 @@
       </div>
       <div class="stat-item">
         <span class="stat-label">
-          {% if sim.feasible %}Cheapest incentive package that reaches the target:{% else %}Best achievable with incentives:{% endif %}
+          {% if sim.feasible %}Cheapest incentive package found that reaches the target:{% else %}Closest the optimiser could get:{% endif %}
         </span>
         <span class="stat-value">
-          £{{ best.total_cost | num }}m, settling at {{ best.equilibrium_value | num }} {{ unit }}
+          £{{ best.total_cost | num }}m expected spend, settling at {{ best.equilibrium_value | num }} {{ unit }}
           {% if best.reaches_target %}
           (✅ reached after {{ best.t_hit }} rounds of adjustment)
           {% endif %}
@@ -50,17 +48,18 @@
     </div>
     {% if not sim.feasible %}
     <p class="plot-description">
-      {% if gradient %}
-      ⚠️ The optimiser could not find a package that reaches the target. This
-      does not prove it is impossible, but the target may be out of reach with
-      these estimates. The package below is the closest it found.
-      {% else %}
-      ⚠️ The target cannot be reached with these estimates, even if every actor
-      switched to its most effective strategy. The package below gets as close
-      as possible at the lowest cost.
-      {% endif %}
-      Consider a less ambitious target, adding actors or strategies, or
-      revisiting the Δ estimates.
+      ⚠️ The optimiser could not find a package that reaches the target. Even
+      with very large incentives, not enough of each sector would take up
+      the helpful strategies. Consider a less ambitious target, adding actors
+      or strategies, or revisiting the Δ estimates.
+    </p>
+    {% endif %}
+    {% if best.several_end_states or free.several_end_states %}
+    <p class="plot-description">
+      ⚠️ Because actors interact, the system can settle in more than one
+      place depending on where it starts. The results assume it starts from
+      today's take-up; a shock that moved behaviour a long way could leave it
+      somewhere else.
     </p>
     {% endif %}
   </div>
@@ -68,18 +67,12 @@
   <div class="simulation-summary">
     <h3>Recommended incentive package</h3>
     <p class="plot-description">
-      {% if gradient %}
-      Each incentive is a payment (£m over the timeframe) for adopting a
-      strategy. The table shows the strategy each actor settles on and its
-      incentive; any other offers that help steer the actor are listed too.
-      The total is the expected spend once actors have settled.
-      {% else %}
-      Each incentive is the extra pay-off (£m over the timeframe) needed to make
-      the chosen strategy the actor's best option by a small margin. It can be
-      paid as a subsidy for that strategy, or applied as an equivalent penalty
-      on the actor's alternatives. £0 means the actor already prefers that
-      strategy.
-      {% endif %}
+      An offer is what the sector would receive if all of it took up the
+      strategy; it is paid in proportion to take-up, so a sector where 60%
+      adopts receives 60% of the offer. The expected payment is what is paid
+      once take-up has settled, and the total is the package's expected spend.
+      Payments also go to organisations that already use the strategy, which
+      is part of the cost of moving the rest.
     </p>
     <div class="table-card">
       <div class="table-scroll" tabindex="0" aria-label="Recommended incentive package">
@@ -89,24 +82,25 @@
             <th class="c-actor sticky-col">Actor</th>
             <th class="c-id">Encourage</th>
             <th class="c-num" title="{{ unit }}">Δ effect<br /><small>({{ unit_short }})</small></th>
-            <th class="c-num">Pay-off now<br /><small>(£m)</small></th>
-            <th class="c-num">Incentive<br /><small>(£m)</small></th>
-            <th class="c-short">Chooses with no incentives</th>
-            {% if gradient %}<th class="c-short">Other offers</th>{% endif %}
+            <th class="c-num">Offer<br /><small>(£m at full take-up)</small></th>
+            <th class="c-num">Take-up<br /><small>today</small></th>
+            <th class="c-num">Take-up<br /><small>with package</small></th>
+            <th class="c-num">Expected payment<br /><small>(£m)</small></th>
+            <th class="c-short">Other offers</th>
             <th class="c-text">Description</th>
           </tr>
         </thead>
         <tbody>
           {% for row in best.rows %}
-          {% set free_row = free.rows[loop.index0] %}
           <tr>
             <td class="c-actor sticky-col">{{ row.actor }}</td>
             <td class="c-id"><strong>{{ row.strategy_id }}</strong></td>
             <td class="c-num">{{ row.delta | num(signed=True) }}</td>
-            <td class="c-num">{{ row.payoff | num(signed=True) }}</td>
             <td class="c-num">{% if row.incentive > 0 %}<strong>£{{ row.incentive | num }}m</strong>{% else %}£0{% endif %}</td>
-            <td class="c-short">{{ free_row.strategy_id }}</td>
-            {% if gradient %}<td class="c-short">{{ row.other_offers or '-' }}</td>{% endif %}
+            <td class="c-num">{{ '%.0f'|format(row.take_up_today * 100) }}%</td>
+            <td class="c-num">{{ '%.0f'|format(row.take_up * 100) }}%</td>
+            <td class="c-num">£{{ row.payment | num }}m</td>
+            <td class="c-short">{{ row.other_offers or '-' }}</td>
             <td class="c-text">{{ row.description }}</td>
           </tr>
           {% endfor %}
@@ -114,103 +108,104 @@
       </table>
       </div>
     </div>
+  </div>
 
-    {% if sim.alternatives %}
-    <h4>Next-cheapest packages that also reach the target</h4>
+  {% if sim.calibration %}
+  <div class="simulation-summary">
+    <h3>How strongly each actor responds to money</h3>
+    <p class="plot-description">
+      Responsiveness is fitted from Step 4: if a sector's take-up today
+      follows its pay-offs closely, money moves it easily. The scale is the
+      extra pay-off that makes a strategy about 2.7 times as popular; the
+      smaller it is, the more responsive the sector. "Explained by pay-offs"
+      shows how much of today's behaviour the pay-offs account for; the rest
+      (habit, rules, capacity, politics) is kept as it is. A low figure means
+      the Step 4 pay-offs and today's behaviour tell different stories, so the
+      incentives for that actor are less certain.
+    </p>
     <div class="table-card">
-      <div class="table-scroll" tabindex="0" aria-label="Next-cheapest packages">
+      <div class="table-scroll" tabindex="0" aria-label="Responsiveness by actor">
       <table class="data-table">
         <thead>
           <tr>
-            <th class="c-num sticky-col">Total incentive (£m)</th>
-            <th class="c-num">Settles at ({{ unit }})</th>
-            <th class="c-text">Strategies encouraged</th>
+            <th class="c-actor sticky-col">Actor</th>
+            <th class="c-num">Responsiveness scale<br /><small>(£m)</small></th>
+            <th class="c-num">Explained by pay-offs</th>
+            <th class="c-text">Note</th>
           </tr>
         </thead>
         <tbody>
-          {% for alt in sim.alternatives %}
+          {% for c in sim.calibration %}
           <tr>
-            <td class="c-num sticky-col">£{{ alt.total_cost | num }}m</td>
-            <td class="c-num">{{ alt.equilibrium_value | num }}</td>
-            <td class="c-text">{{ alt.strategies | join(', ') }}</td>
+            <td class="c-actor sticky-col">{{ c.actor }}</td>
+            <td class="c-num">£{{ c.tau | num }}m</td>
+            <td class="c-num">{{ '%.0f'|format(c.fit * 100) }}%</td>
+            <td class="c-text">{% if c.fallback %}Today's take-up runs against the pay-offs, so a default responsiveness is used (the actor's range of pay-offs).{% elif c.fit < 0.5 %}Pay-offs explain little of today's behaviour.{% else %}-{% endif %}</td>
           </tr>
           {% endfor %}
         </tbody>
       </table>
       </div>
     </div>
-    {% endif %}
   </div>
+  {% endif %}
 
   {% if sim.uncertainty %}
   {% set u = sim.uncertainty %}
   <div class="simulation-summary">
     <h3>Uncertainty check</h3>
     <p class="plot-description">
-      The estimates above are the LLM's best guesses. This check re-runs the
-      model {{ '{:,}'.format(u.n_draws) }} times, each time drawing Δ effects and
-      costs from their low–high ranges, the value per unit from its range, and
-      each actor's weight with ±10% noise. It shows how likely each package is
-      to reach the target if the true numbers differ from the central guesses.
+      The estimates above are best guesses. This check re-runs the model
+      {{ '{:,}'.format(u.n_draws) }} times, each time drawing Δ effects and
+      costs from their low–high ranges, the value per unit from its range,
+      each actor's weight with ±10% noise, and each actor's responsiveness
+      anywhere from {{ '%g'|format(u.tau_noise) }} times weaker to
+      {{ '%g'|format(u.tau_noise) }} times stronger{% if sim.interactions %}, and interaction strengths across their ranges{% endif %}.
+      Every draw is calibrated to today's take-up, so none drifts without
+      incentives. The success rates hold under the model's assumptions; they
+      are not real-world probabilities.
     </p>
     <div class="summary-stats">
       <div class="stat-item">
-        <span class="stat-label">No incentives reaches the target in:</span>
-        <span class="stat-value">{{ '%.0f'|format(u.no_incentive.success_rate * 100) }}% of draws</span>
-      </div>
-      <div class="stat-item">
-        <span class="stat-label">Recommended package (£{{ best.total_cost | num }}m) reaches it in:</span>
+        <span class="stat-label">Recommended package reaches the target in:</span>
         <span class="stat-value">
           {{ '%.0f'|format(u.recommended.success_rate * 100) }}% of draws
-          <br /><small>settles between {{ u.recommended.p10 | num }} and {{ u.recommended.p90 | num }} {{ unit }} (10th–90th percentile)</small>
+          <br /><small>settles between {{ u.recommended.p10 | num }} and {{ u.recommended.p90 | num }} {{ unit }} (10th–90th percentile); expected spend across draws £{{ u.recommended.expected_cost | num }}m</small>
         </span>
       </div>
       <div class="stat-item target-highlight">
         <span class="stat-label">Robust package ({{ '%.0f'|format(u.confidence * 100) }}% confidence):</span>
         <span class="stat-value">
           {% if u.robust %}
-          £{{ u.robust.total_cost | num }}m, reaches the target in {{ '%.0f'|format(u.robust.success_rate * 100) }}% of draws
-          {% if u.robust.extra_cost > 0 %}<br /><small>£{{ u.robust.extra_cost | num }}m more than the recommended package</small>{% endif %}
+          £{{ u.robust.total_cost | num }}m expected spend, reaches the target in {{ '%.0f'|format(u.robust.success_rate * 100) }}% of draws
+          {% if u.robust.extra_cost > 0 %}<br /><small>£{{ u.robust.extra_cost | num }}m more than the recommended package, across the same draws</small>{% endif %}
           {% else %}
           none found: no package tried reached the target in {{ '%.0f'|format(u.confidence * 100) }}% of draws
           {% endif %}
         </span>
       </div>
-      <div class="stat-item">
-        <span class="stat-label">Cheapest package if the true numbers were known:</span>
-        <span class="stat-value">
-          {% if not u.cheapest_cost %}
-          not calculated when actors interact
-          <br /><small>it would need the optimiser re-run for every draw</small>
-          {% elif u.cheapest_cost.p50 is defined %}
-          £{{ u.cheapest_cost.p10 | num }}m to £{{ u.cheapest_cost.p90 | num }}m
-          <br /><small>10th–90th percentile; target reachable at all in {{ '%.0f'|format(u.cheapest_cost.feasible_rate * 100) }}% of draws</small>
-          {% else %}
-          target not reachable in any draw
-          {% endif %}
-        </span>
-      </div>
     </div>
 
-    <h4>How reliably each actor responds to the recommended package</h4>
+    <h4>Take-up of the encouraged strategy across draws</h4>
     <p class="plot-description">
-      The share of draws in which the actor ends up on the encouraged
-      strategy. Low figures show where an incentive is too thin to be
-      relied on.
+      With the recommended package. A wide range shows where an actor's
+      response is uncertain.
     </p>
     <div class="table-card">
-      <div class="table-scroll" tabindex="0" aria-label="How reliably each actor responds">
+      <div class="table-scroll" tabindex="0" aria-label="Take-up across draws">
       <table class="data-table">
         <thead>
-          <tr><th class="c-actor sticky-col">Actor</th><th class="c-id">Encourage</th><th class="c-num">Incentive (£m)</th><th class="c-num">Switches in</th></tr>
+          <tr><th class="c-actor sticky-col">Actor</th><th class="c-id">Encourage</th><th class="c-num">Offer (£m)</th><th class="c-num">Today</th><th class="c-num">Median</th><th class="c-num">10th–90th percentile</th></tr>
         </thead>
         <tbody>
-          {% for r in u.switch_rows %}
+          {% for r in u.take_up_rows %}
           <tr>
             <td class="c-actor sticky-col">{{ r.actor }}</td>
             <td class="c-id"><strong>{{ r.strategy_id }}</strong></td>
             <td class="c-num">{% if r.incentive > 0 %}£{{ r.incentive | num }}m{% else %}£0{% endif %}</td>
-            <td class="c-num">{{ '%.0f'|format(r.switch_rate * 100) }}% of draws</td>
+            <td class="c-num">{{ '%.0f'|format(r.today * 100) }}%</td>
+            <td class="c-num">{{ '%.0f'|format(r.p50 * 100) }}%</td>
+            <td class="c-num">{{ '%.0f'|format(r.p10 * 100) }}%–{{ '%.0f'|format(r.p90 * 100) }}%</td>
           </tr>
           {% endfor %}
         </tbody>
@@ -222,18 +217,18 @@
     <h4>Robust package</h4>
     <p class="plot-description">
       The cheapest package found that reaches the target in at least
-      {{ '%.0f'|format(u.confidence * 100) }}% of draws. Incentives were fitted
-      on one set of draws and tested on a separate set. It comes from a search,
-      so it is a good package rather than a proven optimum.
+      {{ '%.0f'|format(u.confidence * 100) }}% of draws. It was fitted on one
+      set of draws and tested on a separate set. It comes from a search, so
+      it is a good package rather than a proven optimum.
     </p>
     <div class="table-card">
       <div class="table-scroll" tabindex="0" aria-label="Robust package">
       <table class="data-table">
         <thead>
           <tr>
-            <th class="c-actor sticky-col">Actor</th><th class="c-id">Encourage</th><th class="c-num">Incentive (£m)</th>
-            <th class="c-short">Recommended package</th>
-            {% if gradient %}<th class="c-short">Other offers</th>{% endif %}
+            <th class="c-actor sticky-col">Actor</th><th class="c-id">Encourage</th><th class="c-num">Offer (£m)</th>
+            <th class="c-num">Recommended offer (£m)</th>
+            <th class="c-short">Other offers</th>
             <th class="c-text">Description</th>
           </tr>
         </thead>
@@ -243,8 +238,8 @@
             <td class="c-actor sticky-col">{{ r.actor }}</td>
             <td class="c-id"><strong>{{ r.strategy_id }}</strong></td>
             <td class="c-num">{% if r.incentive > 0 %}<strong>£{{ r.incentive | num }}m</strong>{% else %}£0{% endif %}</td>
-            <td class="c-short">{{ r.central_strategy_id }}, {% if r.central_incentive > 0 %}£{{ r.central_incentive | num }}m{% else %}£0{% endif %}</td>
-            {% if gradient %}<td class="c-short">{{ r.other_offers or '-' }}</td>{% endif %}
+            <td class="c-num">{% if r.central_incentive > 0 %}£{{ r.central_incentive | num }}m{% else %}£0{% endif %}</td>
+            <td class="c-short">{{ r.other_offers or '-' }}</td>
             <td class="c-text">{{ r.description }}</td>
           </tr>
           {% endfor %}
@@ -261,14 +256,9 @@
         class="simulation-plot"
       />
       <p class="plot-description">
-        {% if gradient %}Where the system settles across the draws, with no
-        incentives, with the recommended package and with the robust package.
-        {% else %}Left: where the system settles across the draws, with no incentives,
-        with the recommended package and with the robust package. Right: what
-        the cheapest package would cost in each draw if its numbers were the
-        true ones.{% endif %}
-        {% if gradient %}With interactions, each draw also varies the
-        interaction strengths across their ranges.{% endif %}
+        Where the system settles across the draws, with the recommended
+        package and with the robust package. With no incentives every draw
+        stays at the baseline.
       </p>
     </div>
   </div>
@@ -285,9 +275,9 @@
         class="simulation-plot"
       />
       <p class="plot-description">
-        Grey: actors respond to today's pay-offs with no intervention. Blue:
-        the same dynamics with the recommended incentive package. The red
-        dashed line is the target.
+        Grey: no intervention, so behaviour stays as it is today. Blue: the
+        recommended incentive package, as a quarter of each sector reconsiders
+        each round. The red dashed line is the target.
       </p>
     </div>
 
@@ -300,22 +290,23 @@
         class="simulation-plot"
       />
       <p class="plot-description">
-        The cheapest incentive spend needed to reach each level of the metric.
-        Steep drops are good value; long flat stretches show where extra
-        progress gets expensive.
+        The cheapest spend found for closing a quarter, half, three quarters
+        and all of the gap to the target, and beyond where possible. Each
+        extra step costs more, because the last parts of each sector are the
+        hardest to move.
       </p>
     </div>
     {% endif %}
 
     <div class="plot-container">
-      <h4>Strategy shares by actor, with incentives</h4>
+      <h4>Take-up by actor, with incentives</h4>
       <img
         src="{{ url_for('static', filename='plots/' + sim.plot_files.shares) }}"
-        alt="Strategy shares over time"
+        alt="Take-up over time"
         class="simulation-plot"
       />
       <p class="plot-description">
-        How each actor shifts its effort between strategies once the
+        How the share of each sector on each strategy changes once the
         incentives are in place.
       </p>
     </div>
