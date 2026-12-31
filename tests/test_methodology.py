@@ -18,10 +18,10 @@ from autograd import grad
 from api.llm.infer_payoffs import ActorEntry, Strategy
 from maths.calculate_payoffs import compute_payoffs
 from maths.choice import calibrate, take_up
-from maths.dynamics import settle, simulate
+from maths.dynamics import end_states, settle, simulate
 from maths.optimiser import optimise
 from maths.uncertainty import check_uncertainty, outcome, reached, sample
-from simulation import run_simulation
+from simulation import _several_end_states, run_simulation
 from tests.helpers import grid_cheapest, model_of, random_interactions, random_problem, uncertain_inputs
 
 
@@ -140,6 +140,24 @@ class TestDynamics(unittest.TestCase):
             self.assertAlmostEqual(float(series[0]), p["baseline"], msg=f"problem {i}")
             share, P = settle(p["payoff"], p["delta"], p["share0"], p["valid"], p["baseline"], cal, pi)
             self.assertTrue(np.allclose(H[-1], share, atol=1e-8), f"problem {i}")
+
+    def test_several_resting_points_are_detected(self):
+        """Two actors who each gain a lot when the other adopts strategy 1 (coordination) can
+        settle with both on it or both off it, depending on the start; Step 6's warning fires.
+        Without interactions there is one resting point and no warning."""
+        p = dict(payoff=np.zeros((2, 2)), cost=np.zeros((2, 2)), delta=np.array([[-5.0, 0.0], [-5.0, 0.0]]),
+                 share0=np.array([[0.2, 0.8], [0.2, 0.8]]), valid=np.ones((2, 2), bool),
+                 baseline=100.0, target=90.0)
+        A = np.zeros((2, 2, 2, 2))
+        A[0, 0, 1, 0] = A[1, 0, 0, 0] = 60.0
+        for interactions, several in ((A, True), (None, False)):
+            cal = calibrate(p["payoff"], p["share0"], p["valid"], interactions)
+            values = end_states(p["payoff"], p["delta"], p["share0"], p["valid"], p["baseline"], cal,
+                                0.0, interactions)
+            self.assertEqual(max(values) - min(values) > 1.0, several, values)
+            self.assertEqual(_several_end_states(model_of(p, interactions), cal, np.zeros((2, 2))), several)
+            # Whatever else is possible, from today's take-up nothing moves
+            self.assertAlmostEqual(values[0], p["baseline"])
 
     def test_gradients_at_the_resting_point(self):
         """With interactions, gradients from the implicit function theorem match finite differences."""
