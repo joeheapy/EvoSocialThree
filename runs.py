@@ -17,6 +17,7 @@ from api.llm.infer_payoffs import ActorEntry as PayoffActor
 from api.llm.analyze_payoffs import PayoffAnalysisResponse
 
 RUN_FORMAT = 1
+SIMULATION_METHOD = "take-up"   # the `method` simulation.analyse reports
 
 # Keys of the app's `results` dict that a run file stores as they are
 _PLAIN_KEYS = (
@@ -131,9 +132,10 @@ def dump_run(results: dict) -> dict:
 def load_run(data: dict, plot_dir: Optional[str] = None) -> dict:
     """
     Rebuild the app's results from dump_run's output. Raises ValueError if the
-    data is not a run file. If `plot_dir` is given and a chart the saved
-    simulation refers to is no longer there, the simulation results are dropped
-    so the page asks for a fresh run (the simulation is repeatable).
+    data is not a run file. Simulation results are dropped, so the page asks
+    for a fresh run (the simulation is repeatable), if they were made by an
+    earlier model, or if `plot_dir` is given and a chart they refer to is no
+    longer there.
     """
     if not isinstance(data, dict) or data.get('format') != RUN_FORMAT:
         raise ValueError("This is not a run file saved by this app")
@@ -156,6 +158,10 @@ def load_run(data: dict, plot_dir: Optional[str] = None) -> dict:
         raise ValueError(f"The run file could not be read: {e}") from e
 
     sim = out.get('simulation_results')
+    if sim and sim.get('method') != SIMULATION_METHOD:
+        # Saved under an earlier model, whose results the page can no longer show
+        out['simulation_results'] = None
+        sim = None
     if sim and plot_dir is not None:
         files = (sim.get('plot_files') or {}).values()
         if any(f and not os.path.exists(os.path.join(plot_dir, f)) for f in files):

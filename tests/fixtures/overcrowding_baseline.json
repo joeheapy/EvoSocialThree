@@ -1,21 +1,21 @@
 {
-  "_note": "Key results of tests/fixtures/overcrowding_run.json under the calibrated take-up model (Phase 1, 30 Dec 2026). Under the original method these were: package \u00a36,231m, no-incentive drift to 34.55, 13% success, no robust package. Regenerate with: .venv/bin/python -m tests.test_runs --update-baseline",
+  "_note": "Key results of tests/fixtures/overcrowding_run.json under the calibrated take-up model (Phase 1, with responsiveness fitted as log take-up on pay-offs, 31 Dec 2026). Under the original method these were: package \u00a36,231m, no-incentive drift to 34.55, 13% success, no robust package. Regenerate with: .venv/bin/python -m tests.test_runs --update-baseline",
   "method": "take-up",
   "feasible": true,
   "no_incentive_final_value": 25.0,
-  "package_cost": 9356.74850321504,
-  "package_final_value": 9.985000024113614,
+  "package_cost": 14573.933933626982,
+  "package_final_value": 9.985000036917144,
   "package_t_hit": 17,
   "package": {
-    "CG-1": 6123.766694886551,
-    "JS-1": 910.1700453699135,
-    "LA-1": 1663.3957307119147,
-    "CN-1": 91.38541880524588,
-    "PS-1": 849.7612324498605,
-    "HP-1": 1865.8401286153428,
-    "SI-1": 250.0681867152027,
-    "AP-1": 241.79618693422603
+    "CG-1": 10488.464394249553,
+    "JS-1": 1084.5439525896074,
+    "LA-1": 2037.3429670554638,
+    "CN-1": 399.87228286512817,
+    "PS-1": 1598.3704469687582,
+    "HP-1": 2840.48116078725,
+    "SI-1": 295.70700059855136,
+    "AP-1": 265.0303742873685
   },
-  "success_rate": 0.335,
-  "robust_cost": 26378.893261346024
+  "success_rate": 0.315,
+  "robust_cost": 40552.020964246614
 }

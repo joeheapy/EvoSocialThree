@@ -18,7 +18,10 @@ another is chosen e (about 2.7) times as often.
 
 Calibration (fitting the model to today's take-up, share0):
   * tau is set so that pay-off differences explain as much of today's take-up
-    as they can: a least-squares fit of the pay-offs on log take-up. If the
+    as they can: a least-squares fit of log take-up on the pay-offs, whose
+    slope is 1 / tau. The weaker the link between pay-offs and behaviour, the
+    flatter the slope and the larger tau, so an actor whose behaviour the
+    pay-offs barely explain is treated as hard to move with money. If the
     pay-offs and today's take-up disagree (the best-paying strategies are the
     least used) the fit says nothing about tau, so it falls back to the
     actor's pay-off spread, and the actor is flagged.
@@ -85,8 +88,8 @@ def calibrate(base, share0, valid, A=None, tau_scale=None) -> Calibration:
         mean = np.where(valid, x, 0.0).sum(axis=-1, keepdims=True) / n_valid[..., None]
         return np.where(valid, x - mean, 0.0)
 
-    x = centred(log_s)                       # same for every draw
-    y = centred(np.where(valid, u0, 0.0))
+    x = centred(log_s)                       # log take-up (same for every draw)
+    y = centred(np.where(valid, u0, 0.0))    # pay-offs
     sxx = (x * x).sum(axis=-1)
     sxy = (x * y).sum(axis=-1)
     syy = (y * y).sum(axis=-1)
@@ -94,10 +97,12 @@ def calibrate(base, share0, valid, A=None, tau_scale=None) -> Calibration:
     spread = pay_off_spread(u0, valid)
     lo, hi = TAU_LIMITS[0] * spread, TAU_LIMITS[1] * spread
     with np.errstate(divide='ignore', invalid='ignore'):
-        slope = np.where(sxx > 1e-12, sxy / sxx, np.inf)       # equal take-up: unresponsive
+        # log take-up = pay-off / tau + constant, fitted by least squares: tau = Syy / Sxy.
+        # Equal pay-offs, or equal take-up, say nothing: the actor counts as unresponsive.
+        fitted = np.where((sxy > 1e-12) & (syy > 1e-12), syy / sxy, np.inf)
         fit = np.where((sxx > 1e-12) & (syy > 1e-12) & (sxy > 0), sxy * sxy / (sxx * syy), 0.0)
     fallback = (sxy <= 0) & (sxx > 1e-12) & (syy > 1e-12)
-    tau = np.where(fallback, spread, np.clip(slope, lo, hi))
+    tau = np.where(fallback, spread, np.clip(fitted, lo, hi))
     if tau_scale is not None:
         tau = tau * tau_scale
 

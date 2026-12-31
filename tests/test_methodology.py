@@ -18,10 +18,10 @@ from autograd import grad
 from api.llm.infer_payoffs import ActorEntry, Strategy
 from maths.calculate_payoffs import compute_payoffs
 from maths.choice import calibrate, take_up
-from maths.dynamics import settle, simulate
+from maths.dynamics import end_states, settle, simulate
 from maths.optimiser import optimise
 from maths.uncertainty import check_uncertainty, outcome, reached, sample
-from simulation import run_simulation
+from simulation import _several_end_states, run_simulation
 from tests.helpers import grid_cheapest, model_of, random_interactions, random_problem, uncertain_inputs
 
 
@@ -79,6 +79,28 @@ class TestCalibration(unittest.TestCase):
             self.assertTrue(np.allclose(cal.fit, 1.0))
             self.assertTrue(np.allclose(cal.const, 0.0, atol=1e-6 * np.abs(payoff).max()))
 
+    def test_weak_fit_means_hard_to_move(self):
+        """When pay-offs barely explain today's take-up, the actor is treated as unresponsive
+        (large tau), not as hugely responsive."""
+        payoff = np.array([[30.0, 10.0, 0.0]])
+        share0 = np.array([[0.36, 0.30, 0.34]])     # nearly unrelated to the pay-offs
+        cal = calibrate(payoff, share0, np.ones((1, 3), bool))
+        self.assertLess(cal.fit[0], 0.5)
+        self.assertAlmostEqual(cal.tau[0], 10 * 30.0)   # the upper limit: 10 × the pay-off spread
+
+    def test_tau_is_the_inverse_slope_of_log_take_up_on_pay_offs(self):
+        rng = np.random.default_rng(16)
+        for _ in range(50):
+            payoff = rng.normal(0, 100, (1, 4))
+            share0 = rng.dirichlet(np.ones(4) * 2, 1)
+            cal = calibrate(payoff, share0, np.ones((1, 4), bool))
+            if cal.fallback[0]:
+                continue
+            slope = np.polyfit(payoff[0], np.log(share0[0]), 1)[0]
+            spread = payoff.max() - payoff.min()
+            self.assertAlmostEqual(cal.tau[0], np.clip(1 / slope, 0.1 * spread, 10 * spread),
+                                   delta=1e-9 * spread)
+
     def test_disagreement_is_flagged(self):
         """When the best-paying strategies are the least used, tau falls back to the pay-off spread."""
         payoff = np.array([[100.0, 50.0, 0.0]])
@@ -118,6 +140,24 @@ class TestDynamics(unittest.TestCase):
             self.assertAlmostEqual(float(series[0]), p["baseline"], msg=f"problem {i}")
             share, P = settle(p["payoff"], p["delta"], p["share0"], p["valid"], p["baseline"], cal, pi)
             self.assertTrue(np.allclose(H[-1], share, atol=1e-8), f"problem {i}")
+
+    def test_several_resting_points_are_detected(self):
+        """Two actors who each gain a lot when the other adopts strategy 1 (coordination) can
+        settle with both on it or both off it, depending on the start; Step 6's warning fires.
+        Without interactions there is one resting point and no warning."""
+        p = dict(payoff=np.zeros((2, 2)), cost=np.zeros((2, 2)), delta=np.array([[-5.0, 0.0], [-5.0, 0.0]]),
+                 share0=np.array([[0.2, 0.8], [0.2, 0.8]]), valid=np.ones((2, 2), bool),
+                 baseline=100.0, target=90.0)
+        A = np.zeros((2, 2, 2, 2))
+        A[0, 0, 1, 0] = A[1, 0, 0, 0] = 60.0
+        for interactions, several in ((A, True), (None, False)):
+            cal = calibrate(p["payoff"], p["share0"], p["valid"], interactions)
+            values = end_states(p["payoff"], p["delta"], p["share0"], p["valid"], p["baseline"], cal,
+                                0.0, interactions)
+            self.assertEqual(max(values) - min(values) > 1.0, several, values)
+            self.assertEqual(_several_end_states(model_of(p, interactions), cal, np.zeros((2, 2))), several)
+            # Whatever else is possible, from today's take-up nothing moves
+            self.assertAlmostEqual(values[0], p["baseline"])
 
     def test_gradients_at_the_resting_point(self):
         """With interactions, gradients from the implicit function theorem match finite differences."""

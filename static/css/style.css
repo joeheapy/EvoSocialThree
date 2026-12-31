@@ -841,6 +841,10 @@ a.reset-button,
   gap: 15px;
 }
 
+.summary-stats + h4 {
+  margin-top: 28px;
+}
+
 .stat-item {
   background: white;
   padding: 12px;

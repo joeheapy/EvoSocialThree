@@ -34,6 +34,7 @@ from maths.choice import Calibration, calibrate
 from maths.dynamics import end_states, simulate
 from maths.optimiser import cost_curve, optimise
 from maths.uncertainty import UncertainInputs, check_uncertainty
+from runs import SIMULATION_METHOD
 
 TARGET_TOLERANCE = 0.01   # target counts as reached within 1% of the gap
 DEFAULT_MAX_EPOCHS = 100  # rounds simulated for the charts (the system settles well before)
@@ -362,7 +363,7 @@ def analyse(model: SystemModel, max_epochs: int = DEFAULT_MAX_EPOCHS) -> dict:
     nudged_share = nudged_run.share[:, :, -1]
     return {
         "success": True,
-        "method": "take-up",
+        "method": SIMULATION_METHOD,
         "params": {
             "baseline": model.baseline, "target": model.target, "unit": model.unit,
             "metric_name": model.metric_name, "value_per_unit_gbp_m": model.value_per_unit_gbp_m,
