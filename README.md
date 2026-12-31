@@ -45,7 +45,7 @@ All estimates are in real units, so pay-offs and incentives read as money. The L
 - **Δ-effect**: change in the metric, in its own units, if the actor fully adopts the strategy (with a low–high range)
 - **Private cost**: cost to the actor in £m over the timeframe, including monetised political cost (with a range)
 - **Weight** (0–1): how much of the social value the actor actually counts in its decisions
-- **Behaviour shares**: how the actor splits its effort across strategies today
+- **Take-up today** (behaviour shares): the share of each sector using each strategy today, estimated from evidence of current behaviour without seeing the pay-offs
 
 Pay-off (£m) = `weight × value_per_unit × improvement − private_cost`, where improvement is Δ signed towards the target. Negative pay-offs are allowed: they mark strategies an actor won't adopt without an incentive.
 
@@ -53,21 +53,24 @@ Pay-off (£m) = `weight × value_per_unit × improvement − private_cost`, wher
 
 Analyses three representative strategies to show their economic attractiveness.
 
-### 6. Simulation and incentive search (2-5 seconds)
+### 6. Simulation and incentive search (about a second; up to about 15 seconds with interactions)
 
-- **Dynamics** (`simulation.py`): replicator dynamics with fixed pay-offs. The metric starts at the baseline and moves as actors shift effort (`P = baseline + Σ Δ × (share − share₀)`). Each actor converges on its highest-pay-off strategy.
-- **Incentive search** (`maths/incentives.py`): because the system settles with each actor on its best strategy, the cost of making any strategy win is known exactly (the pay-off gap to the actor's best alternative plus a small margin). Finding the cheapest combination that closes the gap is a multiple-choice knapsack problem, solved exactly with a Pareto-front dynamic programme. Next-cheapest packages are listed when the problem is small enough to enumerate.
-- **Verification**: the simulation is re-run with the recommended incentives to confirm the target is reached.
-- **Output**: where the system settles without intervention, the recommended package (incentive per actor), alternatives, and charts of the metric over time, the cost of progress, and strategy shares.
+- **Take-up** (`maths/choice.py`): each actor is a sector of many organisations, so incentives change the *share* of the sector using each strategy, not a single all-or-nothing choice. The share follows a logit model: `take_up[k] ∝ exp((pay-off[k] + constant[k] + incentive[k]) / τ)`. τ (£m) is how strongly the sector responds to money: a strategy worth τ more is chosen about 2.7 times as often.
+- **Calibration to today**: τ is fitted so that the Step 4 pay-offs explain as much of today's take-up as they can; the part they don't explain (habit, rules, capacity, politics) is kept as a constant per strategy. So with no incentives today's take-up is the resting point and nothing drifts. Step 6 shows how much of each actor's behaviour the pay-offs explain; where take-up runs against the pay-offs, a default τ (the actor's pay-off range) is used and the actor is flagged.
+- **Dynamics** (`maths/dynamics.py`): each round a quarter of every sector reconsiders. The metric starts at the baseline and moves as take-up shifts (`P = baseline + Σ Δ × (take-up − take-up₀)`).
+- **Incentive search** (`maths/optimiser.py`): incentives are paid by HM Treasury in proportion to take-up (a sector where 60% adopts receives 60% of the offer), so a package's cost is its expected spend once take-up has settled. The optimiser finds the least spend whose settled metric reaches the target, using SLSQP (scipy) with exact gradients from autograd and several starting points. On small problems it matches or beats a brute-force grid search.
+- **Verification**: the simulation is re-run with the package to confirm the target is reached.
+- **Output**: the recommended package (offer, take-up today and with the package, expected payment per actor), each actor's responsiveness and how well its pay-offs explain today's behaviour, and charts of the metric over time, the cost of closing more of the gap, and take-up by actor.
 
 ### 7. Uncertainty check (included in step 6)
 
-The LLM's numbers are guesses, so `maths/uncertainty.py` re-runs the model 2,000 times. Each run draws Δ effects and costs from their low–high ranges (triangular distribution), the value per unit from its range, and actor weights with ±10% noise. Because each actor settles on its best strategy, where the system ends up in each draw is calculated exactly. It reports:
+The estimates are guesses, so `maths/uncertainty.py` re-runs the model 1,000 times (400 with interactions). Each run draws Δ effects and costs from their low–high ranges (triangular distribution), the value per unit from its range, actor weights with ±10% noise, and each actor's responsiveness τ anywhere from half to double, since today's behaviour says little about it. Every draw is calibrated to today's take-up, so none drifts without incentives. It reports:
 
-- how often the target is reached with no incentives, and with the recommended package
-- how reliably each actor switches to the strategy it is paid to adopt
-- the spread of the cheapest package's cost if the true numbers were known
-- a **robust package**: the cheapest one found that reaches the target in at least 90% of draws. Incentives are fitted on half the draws and tested on the other half. It comes from a search, so it is a good package rather than a proven optimum.
+- how often the target is reached with the recommended package, and where the metric settles
+- each actor's take-up of its encouraged strategy across draws
+- a **robust package**: the cheapest one found that reaches the target in at least 90% of draws. Candidates are the recommended package scaled up and packages optimised for a stretched target; each is fitted on half the draws and tested on the other half. It is a good package rather than a proven optimum.
+
+The success rates hold under the model's assumptions, with errors drawn independently; they are not real-world probabilities.
 
 ### 8. Interactions between actors
 
@@ -76,7 +79,7 @@ Step 4 also asks the LLM for the most important interactions between different a
 - **Pay-off interactions** (£m): one actor's choice makes another's strategy more or less attractive (shared infrastructure, referrals, competition for the same budget).
 - **Joint effects** (metric units): two strategies together move the metric by more (or less) than their separate effects.
 
-With interactions, each actor's best strategy depends on what the others do, so the exact search no longer applies. Step 6 then switches to a **gradient optimiser** (`maths/dynamic_optimiser.py`): the simulation (`maths/dynamics.py`, written with `autograd.numpy`) is differentiated end to end, and Adam tunes the incentives to minimise expected spend while reaching the target within 100 rounds and holding it once settled. It starts from the exact no-interaction answer, then drops unneeded offers and trims the package. It finds a good package, not a guaranteed cheapest one. The uncertainty check also varies interaction strengths and fits its robust package with the same optimiser across draws. Interactions can be switched off in Step 6 to compare with the exact result.
+Pay-off interactions enter each sector's take-up through its pay-offs, and calibration allows for them, so the system still rests at today's take-up. The optimiser then differentiates at the resting point using the implicit function theorem, which is exact and much faster than differentiating every simulated round. With strong interactions the system can have more than one resting point; Step 6 checks from several starting points and warns if where it settles depends on where it starts. The uncertainty check also varies interaction strengths. Interactions can be switched off in Step 6 to compare.
 
 ## Technical Architecture
 
@@ -86,7 +89,7 @@ With interactions, each actor's best strategy depends on what the others do, so 
 - **Claude** (Sonnet 5.5, via the Anthropic Python SDK) for AI inference, with structured output and web search for current UK data
 - **Pydantic** for data validation and parsing
 - **Pandas/NumPy** for mathematical calculations
-- **autograd** for gradients through the simulation when actors interact
+- **autograd** and **SciPy** for the incentive optimiser's gradients and solver
 - Modular API structure for different analysis steps
 
 ### Key Components
@@ -153,7 +156,7 @@ The tests check the methodology on seeded random problems and need no API calls 
 python -m unittest discover tests -v
 ```
 
-They check the pay-off formula, the dynamics, that the exact search matches a brute-force search, that recommended packages reach the target when simulated, that the robust package holds on unseen draws, and that the gradient optimiser stays close to an enumeration benchmark when actors interact. They also check that runs save and load without change.
+They check the pay-off formula, that calibration leaves today's take-up unchanged without incentives and recovers a known responsiveness, the dynamics, the gradients at the resting point, that the optimiser matches or beats a brute-force grid search (with and without interactions), that recommended packages reach the target when simulated, and that the robust package holds on unseen draws. They also check that runs save and load without change.
 
 `tests/fixtures/overcrowding_run.json` is the simulation input of a real run (prison overcrowding, 25% to 10% over 8 years). A test re-analyses it and compares the headline results with `tests/fixtures/overcrowding_baseline.json`, so any change to the results is noticed. After an intended change to the method, record the new results with:
 
@@ -161,7 +164,7 @@ They check the pay-off formula, the dynamics, that the exact search matches a br
 python -m tests.test_runs --update-baseline
 ```
 
-`tests/methodology_findings.py` measures the method's known limitations (for example how often the cheapest package reaches the target under uncertainty) so changes to the methodology can be compared before and after. The results before the methodology changes are in `tests/fixtures/findings_baseline.txt`.
+`tests/methodology_findings.py` measures the method's known limitations (for example how often the cheapest package reaches the target under uncertainty) so changes to the methodology can be compared before and after. The results under the original method are in `tests/fixtures/findings_baseline.txt`, and under the calibrated take-up model in `tests/fixtures/findings_phase1.txt`.
 
 ```bash
 python -m tests.methodology_findings          # random problems and the saved real run (about a minute)
@@ -194,7 +197,7 @@ This tool is designed for:
 
 The system implements evolutionary game theory principles:
 
-- **Replicator dynamics**: Strategies with higher payoffs gain adoption share
+- **Logit take-up**: Each sector splits between strategies according to pay-offs plus incentives, calibrated to today's behaviour
 - **Multi-actor modeling**: Complex systems with diverse stakeholder incentives
 - **Payoff calculations**: Balancing social benefits against private costs
 - **Weight-based preferences**: Actors value outcomes differently

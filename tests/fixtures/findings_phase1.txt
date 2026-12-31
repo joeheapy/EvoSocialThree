@@ -1,0 +1,29 @@
+
+• Drift with no incentives (calibrated to today's take-up)
+  largest drift across 200 problems (half with interactions): 0.0e+00 of the gap
+
+• Today's take-up now shapes the answer
+  re-drawing today's take-up changes the package cost by 59% (median) across 51 problems
+
+• The metric has no bounds
+  a 5% rate with three strong strategies can be pushed to -4.27%
+
+• Optimiser vs a brute-force grid (2 actors, 2 strategies)
+  13 problems: missed 0; cost 0.944× the grid's best (median), 0.978× worst
+
+• More than one resting point (strong interactions)
+  0/17 recommended packages could settle elsewhere from a different start
+
+• The cheapest (headline) package is a knife-edge
+  it reaches the target in 34% of uncertainty draws (14 problems)
+
+• Robust package under systematic (correlated) estimation error
+  claimed 91% with independent errors; 69% (worst 67%) if every estimate errs in the same direction (8 problems)
+
+• The saved real run: Share of prisoners held in overcrowded accommodation (England and Wales)
+  with no incentives the metric stays at 25.00 (baseline 25)
+  pay-offs explain 67% of today's take-up (median actor); 1 actor(s) use the default responsiveness
+  package £9,357m (7s), reaches target True after 17 rounds; succeeds in 34% of draws; robust package: £26379m
+  if every actor were twice as responsive: £4,493m; half as responsive: £19,082m
+
+Done in 61s

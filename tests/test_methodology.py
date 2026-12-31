@@ -11,17 +11,25 @@ measures the method's known limitations.
 
 import unittest
 
+import autograd.numpy as anp
 import numpy as np
+from autograd import grad
 
 from api.llm.infer_payoffs import ActorEntry, Strategy
 from maths.calculate_payoffs import compute_payoffs
-from maths.dynamic_optimiser import optimise
-from maths.dynamics import simulate
-from maths.incentives import find_incentives
-from maths.uncertainty import check_uncertainty, sample, settle, _reached
+from maths.choice import calibrate, take_up
+from maths.dynamics import settle, simulate
+from maths.optimiser import optimise
+from maths.uncertainty import check_uncertainty, outcome, reached, sample
 from simulation import run_simulation
-from tests.helpers import (app_warm_starts, brute_force_exact, equilibrium_benchmark, model_of, random_interactions,
-                           random_problem, uncertain_inputs)
+from tests.helpers import grid_cheapest, model_of, random_interactions, random_problem, uncertain_inputs
+
+
+def solve(p, A=None, **kw):
+    cal = calibrate(p["payoff"], p["share0"], p["valid"], A)
+    pkg = optimise(p["payoff"], p["delta"], p["share0"], p["valid"], p["baseline"], p["target"], cal, A,
+                   **kw)
+    return cal, pkg
 
 
 class TestPayoffs(unittest.TestCase):
@@ -44,129 +52,187 @@ class TestPayoffs(unittest.TestCase):
         self.assertEqual(compute_payoffs([actor], 1.0, -1)[0].weight, 1.0)
 
 
-class TestDynamics(unittest.TestCase):
-    def test_invariants_and_convergence(self):
-        """Shares always sum to 1, the metric starts at the baseline, and every actor
-        settles on its best strategy, except near-ties (best leads by < 2% of its spread)."""
+class TestCalibration(unittest.TestCase):
+    def test_no_drift_without_incentives(self):
+        """Today's take-up is the resting point: with no incentives nothing moves,
+        with or without interactions."""
         rng = np.random.default_rng(2026)
-        for i in range(300):
+        for i in range(200):
             p = random_problem(rng)
-            _, _, series, history = simulate(p["payoff"], p["delta"], p["share0"], p["valid"],
-                                             p["baseline"], epochs=300, record=True)
-            H = np.stack(history)
-            self.assertTrue(np.allclose(H.sum(axis=-1), 1.0), f"problem {i}: shares do not sum to 1")
-            self.assertAlmostEqual(float(series[0]), p["baseline"], msg=f"problem {i}: wrong start")
-            best = p["payoff"].argmax(axis=1)
-            final_on_best = H[-1, np.arange(len(best)), best]
-            srt = np.sort(p["payoff"], axis=1)
-            lead = (srt[:, -1] - srt[:, -2]) / (srt[:, -1] - srt[:, 0])
-            unsettled = final_on_best <= 0.99
-            self.assertTrue(np.all(lead[unsettled] < 0.02),
-                            f"problem {i}: actor not settled despite a clear best strategy")
+            A = random_interactions(rng, 6, 3) if i % 2 else None
+            cal = calibrate(p["payoff"], p["share0"], p["valid"], A)
+            share, P = simulate(p["payoff"], p["delta"], p["share0"], p["valid"], p["baseline"], cal,
+                                0.0, A, None, rounds=300)
+            self.assertLess(np.abs(np.asarray(share) - p["share0"]).max(), 1e-9, f"problem {i}")
+            self.assertLess(abs(float(P) - p["baseline"]), 1e-9 * abs(p["target"] - p["baseline"]))
 
-
-class TestExactSearch(unittest.TestCase):
-    def test_matches_brute_force(self):
-        """The knapsack search finds the true cheapest package (or none when none exists)."""
-        rng = np.random.default_rng(7)
-        feasible = 0
-        for i in range(300):
-            p = random_problem(rng)
-            res = find_incentives(p["payoff"], p["delta"], p["share0"], p["baseline"], p["target"],
-                                  n_alternatives=0)
-            best = brute_force_exact(p)
-            self.assertEqual(res.feasible, best is not None, f"problem {i}: feasibility differs")
-            if best is not None:
-                feasible += 1
-                self.assertAlmostEqual(res.best.total_cost, best, places=6, msg=f"problem {i}")
-        self.assertGreater(feasible, 100, "too few feasible problems to be a meaningful test")
-
-    def test_alternatives_cost_at_least_the_best(self):
-        rng = np.random.default_rng(8)
+    def test_recovers_responsiveness(self):
+        """If today's take-up follows the pay-offs exactly, calibration finds that tau and a perfect fit."""
+        rng = np.random.default_rng(3)
         for _ in range(50):
-            p = random_problem(rng)
-            res = find_incentives(p["payoff"], p["delta"], p["share0"], p["baseline"], p["target"])
-            for alt in res.alternatives:
-                self.assertGreaterEqual(alt.total_cost, res.best.total_cost - 1e-9)
-                self.assertGreaterEqual(alt.gain, abs(p["target"] - p["baseline"]) - 1e-9)
+            payoff = rng.normal(0, 100, (4, 3))
+            tau = rng.uniform(0.3, 3.0, 4) * (payoff.max(axis=1) - payoff.min(axis=1))
+            valid = np.ones((4, 3), bool)
+            share0 = np.asarray(take_up(payoff, tau, valid))
+            cal = calibrate(payoff, share0, valid)
+            self.assertTrue(np.allclose(cal.tau, tau, rtol=1e-6))
+            self.assertTrue(np.allclose(cal.fit, 1.0))
+            self.assertTrue(np.allclose(cal.const, 0.0, atol=1e-6 * np.abs(payoff).max()))
 
-    def test_recommended_package_reaches_target_in_simulation(self):
-        """Applying the package and running the dynamics really reaches the target."""
-        rng = np.random.default_rng(9)
-        checked = 0
-        for i in range(300):
+    def test_disagreement_is_flagged(self):
+        """When the best-paying strategies are the least used, tau falls back to the pay-off spread."""
+        payoff = np.array([[100.0, 50.0, 0.0]])
+        share0 = np.array([[0.1, 0.3, 0.6]])
+        cal = calibrate(payoff, share0, np.ones((1, 3), bool))
+        self.assertTrue(cal.fallback[0])
+        self.assertEqual(cal.fit[0], 0.0)
+        self.assertAlmostEqual(cal.tau[0], 100.0)
+
+    def test_take_up_rises_with_its_incentive(self):
+        rng = np.random.default_rng(4)
+        p = random_problem(rng)
+        cal = calibrate(p["payoff"], p["share0"], p["valid"])
+        before = None
+        for level in np.linspace(0, 5, 11):
+            pi = np.zeros((6, 3))
+            pi[:, 0] = level * cal.tau
+            share, _ = settle(p["payoff"], p["delta"], p["share0"], p["valid"], p["baseline"], cal, pi)
+            if before is not None:
+                self.assertTrue(np.all(np.asarray(share)[:, 0] >= before - 1e-12))
+            before = np.asarray(share)[:, 0]
+
+
+class TestDynamics(unittest.TestCase):
+    def test_invariants_and_resting_point(self):
+        """Take-up sums to 1, the metric starts at the baseline, and without interactions the
+        simulation settles where the closed form says."""
+        rng = np.random.default_rng(5)
+        for i in range(100):
             p = random_problem(rng)
-            res = find_incentives(p["payoff"], p["delta"], p["share0"], p["baseline"], p["target"],
-                                  n_alternatives=0)
-            if not res.feasible:
+            cal = calibrate(p["payoff"], p["share0"], p["valid"])
+            pi = rng.uniform(0, 3, (6, 3)) * cal.tau[:, None]
+            _, _, series, history = simulate(p["payoff"], p["delta"], p["share0"], p["valid"],
+                                             p["baseline"], cal, pi, rounds=200, record=True)
+            H = np.stack(history)
+            self.assertTrue(np.allclose(H.sum(axis=-1), 1.0), f"problem {i}")
+            self.assertAlmostEqual(float(series[0]), p["baseline"], msg=f"problem {i}")
+            share, P = settle(p["payoff"], p["delta"], p["share0"], p["valid"], p["baseline"], cal, pi)
+            self.assertTrue(np.allclose(H[-1], share, atol=1e-8), f"problem {i}")
+
+    def test_gradients_at_the_resting_point(self):
+        """With interactions, gradients from the implicit function theorem match finite differences."""
+        rng = np.random.default_rng(6)
+        for _ in range(5):
+            p = random_problem(rng, G=4)
+            A = random_interactions(rng, 4, 3, n=6)
+            cal = calibrate(p["payoff"], p["share0"], p["valid"], A)
+            pi0 = rng.uniform(0, 2, (4, 3)) * cal.tau[:, None]
+
+            def f(pi):
+                share, P = settle(p["payoff"], p["delta"], p["share0"], p["valid"], p["baseline"],
+                                  cal, pi, A)
+                return P + 1e-3 * anp.sum(pi * share)
+
+            g = grad(f)(pi0)
+            fd = np.zeros_like(pi0)
+            for idx in np.ndindex(pi0.shape):
+                e = np.zeros_like(pi0)
+                e[idx] = 1e-4 * cal.tau[idx[0]]
+                fd[idx] = (f(pi0 + e) - f(pi0 - e)) / (2 * e[idx])
+            self.assertTrue(np.allclose(g, fd, rtol=1e-4, atol=1e-7 * np.abs(fd).max()))
+
+
+class TestOptimiser(unittest.TestCase):
+    def test_matches_grid_search(self):
+        """On small problems the optimiser is at least as cheap as a fine brute-force grid,
+        and finds a package whenever the grid does."""
+        rng = np.random.default_rng(7)
+        checked = 0
+        for i in range(25):
+            p = random_problem(rng, G=2, K=2, reach=(0.7, 1.5))
+            best = grid_cheapest(p)
+            _, pkg = solve(p)
+            if best is None:
                 continue
             checked += 1
-            G, K = p["payoff"].shape
-            pi = np.zeros((G, K))
-            pi[np.arange(G), res.best.choice] = res.best.incentives
-            self.assertIsNotNone(run_simulation(model_of(p), pi, 300).t_hit, f"problem {i}: target missed")
-        self.assertGreater(checked, 100)
+            self.assertTrue(pkg.found, f"problem {i}: grid found a package, optimiser did not")
+            self.assertLessEqual(pkg.spend, best * 1.001, f"problem {i}")
+        self.assertGreaterEqual(checked, 12)
+
+    def test_matches_grid_search_with_interactions(self):
+        rng = np.random.default_rng(8)
+        levels = np.concatenate([[0.0], np.geomspace(0.05, 20.0, 16)])
+        checked = 0
+        for i in range(8):
+            p = random_problem(rng, G=2, K=2, reach=(0.7, 1.5))
+            A = random_interactions(rng, 2, 2, n=2)
+            best = grid_cheapest(p, A, levels=levels)
+            _, pkg = solve(p, A)
+            if best is None:
+                continue
+            checked += 1
+            self.assertTrue(pkg.found, f"problem {i}: grid found a package, optimiser did not")
+            self.assertLessEqual(pkg.spend, best * 1.001, f"problem {i}")
+        self.assertGreaterEqual(checked, 4)
+
+    def test_package_reaches_target_in_simulation(self):
+        """Every package reported as found reaches the target in the simulation the app runs."""
+        rng = np.random.default_rng(9)
+        found = 0
+        for i in range(30):
+            p = random_problem(rng)
+            A = random_interactions(rng, 6, 3) if i % 3 == 0 else None
+            cal, pkg = solve(p, A)
+            if not pkg.found:
+                continue
+            found += 1
+            run = run_simulation(model_of(p, A), cal, pkg.incentive)
+            self.assertIsNotNone(run.t_hit, f"problem {i}: package does not reach the target")
+        self.assertGreater(found, 15)
+
+    def test_unreachable_target_is_reported(self):
+        rng = np.random.default_rng(10)
+        p = random_problem(rng, target=-500.0)
+        _, pkg = solve(p)
+        self.assertFalse(pkg.found)
 
 
 class TestUncertainty(unittest.TestCase):
+    def _problem(self, seed, A=False):
+        rng = np.random.default_rng(seed)
+        while True:
+            p = random_problem(rng, target=80.0)
+            inter = random_interactions(rng, 6, 3) if A else None
+            cal, pkg = solve(p, inter)
+            if pkg.found:
+                return p, inter, cal, pkg
+
+    def test_no_incentives_never_drifts(self):
+        p, A, cal, pkg = self._problem(11)
+        mc = check_uncertainty(uncertain_inputs(p, A), pkg.incentive, cal, p["payoff"])
+        self.assertTrue(np.allclose(mc["free_values"], p["baseline"]))
+
     def test_robust_package_holds_on_fresh_draws(self):
-        """The robust package's success rate holds on 5,000 draws it was not fitted to."""
-        rng = np.random.default_rng(2026)
-        checked = 0
-        for _ in range(25):
-            p = random_problem(rng)
-            inp = uncertain_inputs(p)
-            res = find_incentives(p["payoff"], p["delta"], p["share0"], p["baseline"], p["target"],
-                                  n_alternatives=0)
-            if not res.feasible:
+        """The robust package's success rate holds on draws it was not fitted or tested on."""
+        for seed, A in ((12, False), (13, False), (14, True)):
+            p, inter, cal, pkg = self._problem(seed, A)
+            inp = uncertain_inputs(p, inter)
+            mc = check_uncertainty(inp, pkg.incentive, cal, p["payoff"])
+            if mc["robust"] is None:
                 continue
-            mc = check_uncertainty(inp, res.best.choice, res.best.incentives, res.margins)
-            if not mc["robust"]:
-                continue
-            checked += 1
-            G, K = p["payoff"].shape
-            pi = np.zeros((G, K))
-            pi[np.arange(G), mc["robust"]["choice"]] = mc["robust"]["incentives"]
-            delta, payoff = sample(inp, 5000, np.random.default_rng(999))
-            fresh = _reached(inp, settle(inp, delta, payoff, pi)[0]).mean()
-            self.assertGreaterEqual(fresh, mc["confidence"] - 0.02,
-                                    f"claimed {mc['robust']['success_rate']:.1%}, fresh draws {fresh:.1%}")
-        self.assertGreater(checked, 0, "no problem produced a robust package")
+            fresh = sample(inp, 1000, np.random.default_rng(999))
+            _, values = outcome(inp, fresh, mc["robust"]["incentive"])
+            self.assertGreaterEqual(reached(inp, values).mean(), mc["confidence"] - 0.04, f"seed {seed}")
 
     def test_repeatable(self):
-        """A fixed seed means the same inputs give the same answer."""
-        p = random_problem(np.random.default_rng(3), target=85.0)
-        res = find_incentives(p["payoff"], p["delta"], p["share0"], p["baseline"], p["target"], n_alternatives=0)
-        a = check_uncertainty(uncertain_inputs(p), res.best.choice, res.best.incentives, res.margins)
-        b = check_uncertainty(uncertain_inputs(p), res.best.choice, res.best.incentives, res.margins)
-        self.assertEqual(a["recommended"]["success_rate"], b["recommended"]["success_rate"])
-        self.assertEqual(a["robust"], b["robust"])
-
-
-class TestGradientOptimiser(unittest.TestCase):
-    def test_close_to_enumeration_benchmark(self):
-        """With interactions, the optimiser usually finds a package close in cost to the
-        cheapest one found by enumerating every equilibrium. Thresholds reflect today's
-        behaviour (see tests/methodology_findings.py), so a regression fails the test."""
-        rng = np.random.default_rng(78)
-        ratios, missed, tried = [], 0, 0
-        while len(ratios) + missed < 8 and tried < 100:
-            tried += 1
-            p = random_problem(rng, G=4, target=80.0)
-            G, K = p["payoff"].shape
-            A = random_interactions(rng, G, K)
-            bench = equilibrium_benchmark(p, A)
-            if bench is None:
-                continue
-            pkg = optimise(p["payoff"], p["delta"], p["share0"], p["valid"], p["baseline"], p["target"],
-                           A, None, warm_starts=app_warm_starts(p, A))
-            if pkg.found:
-                ratios.append(pkg.spend / max(bench, 1e-9))
-            else:
-                missed += 1
-        self.assertGreaterEqual(len(ratios), 6, f"optimiser missed {missed} of {len(ratios) + missed}")
-        self.assertLessEqual(float(np.median(ratios)), 1.10)
-        self.assertLessEqual(max(ratios), 1.60)
+        p, A, cal, pkg = self._problem(15)
+        inp = uncertain_inputs(p)
+        a = check_uncertainty(inp, pkg.incentive, cal, p["payoff"])
+        b = check_uncertainty(inp, pkg.incentive, cal, p["payoff"])
+        self.assertEqual(a["recommended"], b["recommended"])
+        self.assertEqual(a["robust"] is None, b["robust"] is None)
+        if a["robust"]:
+            self.assertEqual(a["robust"]["total_cost"], b["robust"]["total_cost"])
 
 
 if __name__ == "__main__":

@@ -140,7 +140,7 @@
           <h2>Calculate payoffs and estimate the share of behaviours</h2>
         </div>
         <p class="step-description">
-          Each strategy is given an estimate of how much it moves the target metric and what it costs the actor. The pay-off weighs the share of the benefit the actor gets back against that cost. This step also estimates how actors split their effort between strategies today, and where one actor's choice changes another's pay-off. Every estimate comes with a range, and web search is used where data exist. Actors tend to drift towards the strategies that pay them most. Pay-offs show which way each actor is pulled, behaviour shares show where they start, and interactions capture how they affect each other. Together they drive the simulation in Step 6.
+          Each strategy is given an estimate of how much it moves the target metric and what it costs the actor. The pay-off weighs the share of the benefit the actor gets back against that cost. This step also estimates how much of each sector uses each strategy today, and where one actor's choice changes another's pay-off. Every estimate comes with a range, and web search is used where data exist. Today's take-up shows where each sector stands, and how closely it follows the pay-offs shows how strongly money moves it. Interactions capture how actors affect each other. Together they drive the simulation in Step 6.
           <span class="time-label">About a minute</span>
         </p>
 
@@ -188,8 +188,8 @@
           <h2>Simulate the system and find the incentives</h2>
         </div>
         <p class="step-description">
-          The simulation lets actors shift, round by round, towards their best-paying strategies and shows where the metric settles with no intervention. It then finds the cheapest set of incentives that moves the system to the target, reruns the simulation to confirm it, and repeats it across many draws from the estimate ranges to test how robust it is. This answers the policy question: will the target be met without help, and if not, what is the least it would cost to change actors' choices enough to reach it? When actors interact there is no exact answer, so a slower optimiser searches through the simulated dynamics instead.
-          <span class="time-label">2–5 seconds, up to about a minute when actors interact</span>
+          Each actor is a whole sector, so incentives change the share of it that takes up each strategy. The model is fitted so that, without help, behaviour stays as it is today. It then finds the cheapest incentives, paid by HM Treasury, that move enough of each sector to reach the target, simulates the change round by round to confirm it, and repeats it across many draws from the estimate ranges to test how robust it is. This answers the policy question: what is the least it would cost to change behaviour enough to reach the target?
+          <span class="time-label">About a second, up to about 15 seconds when actors interact</span>
         </p>
 
         {% if not done[5] %}
