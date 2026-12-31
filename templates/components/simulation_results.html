@@ -8,16 +8,11 @@
 <div class="simulation-results-container">
   <div class="simulation-summary">
     <h3>Summary</h3>
+    {% if sim.interactions %}
     <p class="plot-description">
-      Each actor is a whole sector, so incentives shift the <em>share</em> of
-      the sector that takes up a strategy (its take-up), not a single
-      decision. The model is calibrated so that today's take-up is where the
-      system rests with no incentives. Incentives are paid by HM Treasury in
-      proportion to take-up, and the package below is the cheapest the
-      optimiser found that moves the settled metric to the target.
-      {% if sim.interactions %}It allows for {{ sim.interactions|length }}
-      interactions between actors.{% endif %}
+      The results allow for {{ sim.interactions|length }} interactions between actors.
     </p>
+    {% endif %}
     <div class="summary-stats">
       <div class="stat-item">
         <span class="stat-label">Baseline:</span>

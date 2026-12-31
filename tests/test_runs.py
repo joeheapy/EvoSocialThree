@@ -91,8 +91,15 @@ class TestSaveAndLoad(unittest.TestCase):
         self.assertEqual(payload["metric_type"], "other")
         self.assertIsNone(payload["upper_bound"])
 
+    def test_drops_simulation_from_an_earlier_model(self):
+        """Step 6 results saved before the take-up model can't be shown, so they are cleared."""
+        self.run["simulation_results"] = {"success": True, "method": "gradient", "plot_files": {}}
+        saved = json.loads(json.dumps(dump_run(self.run)))
+        self.assertIsNone(load_run(saved)["simulation_results"])
+
     def test_drops_simulation_whose_charts_are_gone(self):
-        self.run["simulation_results"] = {"success": True, "plot_files": {"metric": "missing.png"}}
+        self.run["simulation_results"] = {"success": True, "method": "take-up",
+                                          "plot_files": {"metric": "missing.png"}}
         saved = json.loads(json.dumps(dump_run(self.run)))
         self.assertIsNotNone(load_run(saved)["simulation_results"])
         self.assertIsNone(load_run(saved, plot_dir="/nonexistent")["simulation_results"])

@@ -79,6 +79,28 @@ class TestCalibration(unittest.TestCase):
             self.assertTrue(np.allclose(cal.fit, 1.0))
             self.assertTrue(np.allclose(cal.const, 0.0, atol=1e-6 * np.abs(payoff).max()))
 
+    def test_weak_fit_means_hard_to_move(self):
+        """When pay-offs barely explain today's take-up, the actor is treated as unresponsive
+        (large tau), not as hugely responsive."""
+        payoff = np.array([[30.0, 10.0, 0.0]])
+        share0 = np.array([[0.36, 0.30, 0.34]])     # nearly unrelated to the pay-offs
+        cal = calibrate(payoff, share0, np.ones((1, 3), bool))
+        self.assertLess(cal.fit[0], 0.5)
+        self.assertAlmostEqual(cal.tau[0], 10 * 30.0)   # the upper limit: 10 × the pay-off spread
+
+    def test_tau_is_the_inverse_slope_of_log_take_up_on_pay_offs(self):
+        rng = np.random.default_rng(16)
+        for _ in range(50):
+            payoff = rng.normal(0, 100, (1, 4))
+            share0 = rng.dirichlet(np.ones(4) * 2, 1)
+            cal = calibrate(payoff, share0, np.ones((1, 4), bool))
+            if cal.fallback[0]:
+                continue
+            slope = np.polyfit(payoff[0], np.log(share0[0]), 1)[0]
+            spread = payoff.max() - payoff.min()
+            self.assertAlmostEqual(cal.tau[0], np.clip(1 / slope, 0.1 * spread, 10 * spread),
+                                   delta=1e-9 * spread)
+
     def test_disagreement_is_flagged(self):
         """When the best-paying strategies are the least used, tau falls back to the pay-off spread."""
         payoff = np.array([[100.0, 50.0, 0.0]])

@@ -3,7 +3,7 @@
   largest drift across 200 problems (half with interactions): 0.0e+00 of the gap
 
 • Today's take-up now shapes the answer
-  re-drawing today's take-up changes the package cost by 59% (median) across 51 problems
+  re-drawing today's take-up changes the package cost by 50% (median) across 51 problems
 
 • The metric has no bounds
   a 5% rate with three strong strategies can be pushed to -4.27%
@@ -15,15 +15,15 @@
   0/17 recommended packages could settle elsewhere from a different start
 
 • The cheapest (headline) package is a knife-edge
-  it reaches the target in 34% of uncertainty draws (14 problems)
+  it reaches the target in 35% of uncertainty draws (14 problems)
 
 • Robust package under systematic (correlated) estimation error
-  claimed 91% with independent errors; 69% (worst 67%) if every estimate errs in the same direction (8 problems)
+  claimed 91% with independent errors; 68% (worst 65%) if every estimate errs in the same direction (8 problems)
 
 • The saved real run: Share of prisoners held in overcrowded accommodation (England and Wales)
   with no incentives the metric stays at 25.00 (baseline 25)
   pay-offs explain 67% of today's take-up (median actor); 1 actor(s) use the default responsiveness
-  package £9,357m (7s), reaches target True after 17 rounds; succeeds in 34% of draws; robust package: £26379m
-  if every actor were twice as responsive: £4,493m; half as responsive: £19,082m
+  package £14,574m (5s), reaches target True after 17 rounds; succeeds in 32% of draws; robust package: £40552m
+  if every actor were twice as responsive: £7,109m; half as responsive: £29,503m
 
 Done in 61s
